@@ -1,5 +1,17 @@
 # VODKA mouse input
 
+## Cursor lifecycle follow-up
+
+After PR #1 was merged, I observed a second cursor after prolonged use. Taking a full-screen screenshot with Windows Snipping Tool could also leave a cursor visible. I have not yet captured which cursor was responsible in either case.
+
+I changed the VODKA relay guard to track each window's previous procedure for that window's lifetime. It can attach to a replacement window after focus changes. I install the guard before queuing a tagged F6 release and retry an enabled VODKA state in short bursts with a five-second cooldown. Closing the panel releases the guard. F6 remains available outside the panel.
+
+While the panel owns its drawn pointer, I handle `WM_SETCURSOR` only over the foreground game's client area. I request a cursor refresh after attaching and when Windows reports a visible pointer, sampled at most twice per second. On release I ask the normal window procedure to restore cursor handling. I do not change the Windows display count or the Snipping Tool cursor. This cannot hide a cursor drawn independently by a launcher or another overlay.
+
+The `JaviMap cursor lifecycle` log records the detected VODKA toggle state and Windows visibility while the panel is open. `None` means the observation was unavailable or the game was not foreground. Changed samples are summarized at most once every five seconds. A visible Windows cursor and a launcher-drawn cursor can have different causes.
+
+For in-game verification, keep the panel open through repeated full-screen Snipping Tool captures, return focus, and check movement, clicks, scrolling and camera stability. Then close the panel and verify F6 and normal aiming and shooting. Repeat after a long session and with TrueKeys absent. I have not verified these scenarios in game for this follow-up.
+
 ## What I observed
 
 Before my edits, JaviMap displayed a cursor that I could not move. Clicks registered inconsistently. I separately tested VODKA's F6 cursor mode and found that it stopped camera movement. I want JaviMap to own its cursor while open. I kept BBC for my intimacy mods and have not established it as the cause.

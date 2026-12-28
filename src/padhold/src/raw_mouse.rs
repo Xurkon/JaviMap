@@ -17,7 +17,12 @@ static LEGACY_GENERATION: AtomicU64 = AtomicU64::new(0);
 static LEGACY_WINDOW: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 #[repr(C)]
-struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
+pub(crate) struct Rect {
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) right: i32,
+    pub(crate) bottom: i32,
+}
 
 #[repr(C)]
 struct Msg {

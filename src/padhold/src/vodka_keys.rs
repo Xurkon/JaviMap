@@ -2,18 +2,36 @@ use std::{
     ffi::c_void,
     ptr::null_mut,
     sync::{
-        atomic::{AtomicU8, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
         OnceLock,
     },
 };
 
 type H = *mut c_void;
 
+#[repr(C)]
+struct CursorInfo {
+    size: u32,
+    flags: u32,
+    cursor: H,
+    x: i32,
+    y: i32,
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn GetForegroundWindow() -> H;
+    fn GetCursorInfo(info: *mut CursorInfo) -> i32;
     fn GetWindowLongPtrW(window: H, index: i32) -> isize;
     fn SetWindowLongPtrW(window: H, index: i32, value: isize) -> isize;
+    fn GetPropA(window: H, name: *const u8) -> H;
+    fn SetPropA(window: H, name: *const u8, value: H) -> i32;
+    fn RemovePropA(window: H, name: *const u8) -> H;
+    fn DefWindowProcW(window: H, msg: u32, wp: usize, lp: isize) -> isize;
+    fn SetCursor(cursor: H) -> H;
+    fn GetCursorPos(point: *mut i32) -> i32;
+    fn ScreenToClient(window: H, point: *mut i32) -> i32;
+    fn GetClientRect(window: H, rect: *mut crate::raw_mouse::Rect) -> i32;
     fn CallWindowProcW(proc: isize, window: H, msg: u32, wp: usize, lp: isize) -> isize;
     fn GetAsyncKeyState(key: i32) -> i16;
     fn GetWindowThreadProcessId(window: H, pid: *mut u32) -> u32;
@@ -39,8 +57,12 @@ static STATE: OnceLock<Option<usize>> = OnceLock::new();
 fn release_needed(state: u8) -> bool { state == 1 }
 static HOOK: AtomicUsize = AtomicUsize::new(0);
 static WINDOW: AtomicUsize = AtomicUsize::new(0);
-static SUB_WINDOW: AtomicUsize = AtomicUsize::new(0);
-static PREVIOUS_PROC: AtomicUsize = AtomicUsize::new(0);
+static THREAD: AtomicUsize = AtomicUsize::new(0);
+static BLOCK_F6: AtomicBool = AtomicBool::new(false);
+static CURSOR_CLEARED: AtomicUsize = AtomicUsize::new(0);
+// Window properties follow the HWND lifetime, including window recreation.
+// Keep the previous procedure per window so a replacement can be guarded too.
+const PROC_PROPERTY: &[u8] = b"JaviMap.F6.PreviousProc.v1\0";
 static BLOCKED_MESSAGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 // I use a reserved LPARAM bit to identify my own queued F6 release.
 const RELEASE_TAG: isize = 1 << 27;
@@ -64,7 +86,8 @@ fn is_f6(message: u32, key: usize) -> bool {
 unsafe extern "system" fn get_message(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 && crate::OPEN.load(Ordering::Acquire) {
         let message = &mut *(lparam as *mut Message);
-        if message.hwnd as usize == WINDOW.load(Ordering::Acquire)
+        if BLOCK_F6.load(Ordering::Acquire)
+            && message.hwnd as usize == WINDOW.load(Ordering::Acquire)
             && is_f6(message.message, message.wparam)
         {
             if message.lparam & RELEASE_TAG != 0 {
@@ -81,31 +104,55 @@ unsafe extern "system" fn get_message(code: i32, wparam: usize, lparam: isize) -
 }
 
 unsafe extern "system" fn guarded_window_proc(window: H, msg: u32, wp: usize, lp: isize) -> isize {
-    let previous = PREVIOUS_PROC.load(Ordering::Acquire) as isize;
+    let previous = GetPropA(window, PROC_PROPERTY.as_ptr()) as isize;
+    if previous == 0 {
+        return DefWindowProcW(window, msg, wp, lp);
+    }
+    let active = crate::OPEN.load(Ordering::Acquire)
+        && WINDOW.load(Ordering::Acquire) == window as usize
+        && HOOK.load(Ordering::Acquire) != 0;
+    // JaviMap draws its own pointer. Only clear the Windows cursor over
+    // the foreground game client, on its window thread. Never change the
+    // global ShowCursor count or the cursor in Snipping Tool.
+    if active && msg == 0x0020 && wp == window as usize
+        && lp & 0xffff == 1 && GetForegroundWindow() == window
+    {
+        SetCursor(null_mut());
+        CURSOR_CLEARED.store(window as usize, Ordering::Release);
+        return 1;
+    }
     let mut forwarded = lp;
     if is_f6(msg, wp) {
         if lp & RELEASE_TAG != 0 {
             forwarded &= !RELEASE_TAG;
-        } else if crate::OPEN.load(Ordering::Acquire) {
+        } else if active && BLOCK_F6.load(Ordering::Acquire) {
             BLOCKED_MESSAGES.fetch_add(1, Ordering::Relaxed);
             return 0;
         }
     }
-    CallWindowProcW(previous, window, msg, wp, forwarded)
+    let result = CallWindowProcW(previous, window, msg, wp, forwarded);
+    if msg == 0x0082 { // WM_NCDESTROY
+        RemovePropA(window, PROC_PROPERTY.as_ptr());
+    }
+    result
 }
 
 // Keep the subclass installed in pass-through mode after closing the panel.
 // Removing it out of order could overwrite another mod's subclass.
 unsafe fn ensure_window_guard(window: H) -> bool {
-    let current = SUB_WINDOW.load(Ordering::Acquire);
-    if current == window as usize { return true; }
-    if current != 0 { return false; }
+    if !GetPropA(window, PROC_PROPERTY.as_ptr()).is_null() { return true; }
     let previous = GetWindowLongPtrW(window, -4);
     if previous == 0 { return false; }
-    PREVIOUS_PROC.store(previous as usize, Ordering::Release);
+    if SetPropA(window, PROC_PROPERTY.as_ptr(), previous as H) == 0 { return false; }
     let replaced = SetWindowLongPtrW(window, -4, guarded_window_proc as *const () as isize);
-    if replaced == 0 { PREVIOUS_PROC.store(0, Ordering::Release); return false; }
-    SUB_WINDOW.store(window as usize, Ordering::Release);
+    if replaced == 0 {
+        RemovePropA(window, PROC_PROPERTY.as_ptr());
+        return false;
+    }
+    // Another subclass may have been installed between the two calls.
+    if replaced != previous {
+        SetPropA(window, PROC_PROPERTY.as_ptr(), replaced as H);
+    }
     true
 }
 
@@ -115,13 +162,21 @@ pub fn take_blocked_messages() -> u64 {
 
 pub unsafe fn stop_guard() {
     let hook = HOOK.swap(0, Ordering::AcqRel);
-    WINDOW.store(0, Ordering::Release);
+    let window = WINDOW.swap(0, Ordering::AcqRel) as H;
+    BLOCK_F6.store(false, Ordering::Release);
+    THREAD.store(0, Ordering::Release);
     if hook != 0 {
         UnhookWindowsHookEx(hook as H);
     }
+    if CURSOR_CLEARED.swap(0, Ordering::AcqRel) != 0
+        && !window.is_null() && GetForegroundWindow() == window
+    {
+        // Let the normal window procedure restore the host's cursor.
+        request_client_cursor(window);
+    }
 }
 
-pub unsafe fn sync_guard(open: bool, module: H) -> bool {
+pub unsafe fn sync_guard(open: bool, block_f6: bool, module: H) -> bool {
     if !open {
         stop_guard();
         return true;
@@ -134,8 +189,12 @@ pub unsafe fn sync_guard(open: bool, module: H) -> bool {
         return false;
     }
     let subclass_ready = ensure_window_guard(window);
-    if WINDOW.load(Ordering::Acquire) == window as usize && HOOK.load(Ordering::Acquire) != 0 {
-        return true;
+    if WINDOW.load(Ordering::Acquire) == window as usize
+        && THREAD.load(Ordering::Acquire) == thread as usize
+        && HOOK.load(Ordering::Acquire) != 0
+    {
+        BLOCK_F6.store(block_f6, Ordering::Release);
+        return subclass_ready;
     }
     stop_guard();
     WINDOW.store(window as usize, Ordering::Release);
@@ -145,6 +204,11 @@ pub unsafe fn sync_guard(open: bool, module: H) -> bool {
         false
     } else {
         HOOK.store(hook as usize, Ordering::Release);
+        THREAD.store(thread as usize, Ordering::Release);
+        BLOCK_F6.store(block_f6, Ordering::Release);
+        if subclass_ready {
+            request_client_cursor(window);
+        }
         subclass_ready
     }
 }
@@ -224,8 +288,8 @@ unsafe fn find_state() -> Option<usize> {
     found
 }
 
-// Bound attempts while the detected state remains on. A fresh off state or
-// panel close resets the budget, so a later deliberate toggle can be released.
+// Retry in short bursts with a cooldown. A missed release or a host that
+// restores its state later must not exhaust the budget for the entire session.
 #[derive(Default)]
 pub struct CursorEnforcement {
     attempts: u8,
@@ -239,8 +303,14 @@ impl CursorEnforcement {
             self.last = None;
             return false;
         }
-        if state != Some(1) || self.attempts >= 3 {
+        if state != Some(1) {
             return false;
+        }
+        if self.attempts >= 3 {
+            if self.last.is_some_and(|at| now.duration_since(at) < std::time::Duration::from_secs(5)) {
+                return false;
+            }
+            self.attempts = 0;
         }
         if self.last.is_some_and(|at| now.duration_since(at) < std::time::Duration::from_millis(750)) {
             return false;
@@ -294,6 +364,61 @@ pub fn cursor_state() -> Option<u8> {
     Some(unsafe { (*(state as *const AtomicU8)).load(Ordering::Acquire) })
 }
 
+// Observe Windows visibility only while this process is foreground. A drawn
+// launcher cursor may exist independently of this OS cursor flag.
+pub fn foreground_cursor_visible() -> Option<bool> {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() { return None; }
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        if pid != GetCurrentProcessId() { return None; }
+        let mut info = CursorInfo {
+            size: std::mem::size_of::<CursorInfo>() as u32,
+            flags: 0,
+            cursor: null_mut(),
+            x: 0,
+            y: 0,
+        };
+        (GetCursorInfo(&mut info) != 0).then_some(info.flags & 1 != 0)
+    }
+}
+
+// Ask the window thread to run its cursor procedure only when the pointer
+// really is in the foreground client. This also handles focus returns where
+// Windows does not send a fresh WM_SETCURSOR on its own.
+unsafe fn request_client_cursor(window: H) {
+    if GetForegroundWindow() != window { return; }
+    let mut point = [0i32; 2];
+    let mut rect = crate::raw_mouse::Rect { left: 0, top: 0, right: 0, bottom: 0 };
+    if GetCursorPos(point.as_mut_ptr()) == 0
+        || ScreenToClient(window, point.as_mut_ptr()) == 0
+        || GetClientRect(window, &mut rect) == 0
+    { return; }
+    if inside_client(point, [rect.left, rect.top, rect.right, rect.bottom]) {
+        PostMessageW(window, 0x0020, window as usize, 1 | (0x0200 << 16));
+    }
+}
+
+fn inside_client(point: [i32; 2], rect: [i32; 4]) -> bool {
+    point[0] >= rect[0] && point[0] < rect[2] && point[1] >= rect[1] && point[1] < rect[3]
+}
+
+pub fn refresh_client_cursor() {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_null() || WINDOW.load(Ordering::Acquire) != window as usize
+            || HOOK.load(Ordering::Acquire) == 0 { return; }
+        let mut info = CursorInfo {
+            size: std::mem::size_of::<CursorInfo>() as u32,
+            flags: 0, cursor: null_mut(), x: 0, y: 0,
+        };
+        if GetCursorInfo(&mut info) != 0 && info.flags & 1 != 0 && !info.cursor.is_null() {
+            request_client_cursor(window);
+        }
+    }
+}
+
 // I observe only F6 while this process owns the foreground window.
 pub fn f6_down() -> Option<bool> {
     unsafe {
@@ -332,8 +457,26 @@ mod tests {
             assert!(guard.should_release(true, Some(1), now + std::time::Duration::from_millis(ms)));
         }
         assert!(!guard.should_release(true, Some(1), now + std::time::Duration::from_secs(3)));
+        assert!(guard.should_release(true, Some(1), now + std::time::Duration::from_secs(7)));
         assert!(!guard.should_release(true, Some(0), now + std::time::Duration::from_secs(3)));
         assert!(guard.should_release(true, Some(1), now + std::time::Duration::from_secs(3)));
+    }
+    #[test]
+    fn unknown_state_never_queues_a_release() {
+        let mut guard = CursorEnforcement::default();
+        let now = std::time::Instant::now();
+        assert!(!guard.should_release(true, None, now));
+        assert!(!guard.should_release(true, Some(2), now));
+        assert!(guard.should_release(true, Some(1), now));
+    }
+    #[test]
+    fn cursor_refresh_excludes_borders_and_outside() {
+        let rect = [0, 0, 100, 80];
+        assert!(inside_client([0, 0], rect));
+        assert!(inside_client([99, 79], rect));
+        assert!(!inside_client([100, 79], rect));
+        assert!(!inside_client([-1, 0], rect));
+        assert!(!inside_client([0, 80], rect));
     }
     #[test]
     fn only_enabled_cursor_needs_release() {
