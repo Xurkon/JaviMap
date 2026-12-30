@@ -624,7 +624,7 @@ LOC.GROUP_EN = {
   ["scoop-container"] = "Scoop Containers",
   ["meteorite"] = "Meteorites",
   ["safe"] = "Safes & Codes",
-  ["unique-weapon"] = "Gun Collection",
+  ["unique-weapon"] = "Weapon Variants",
   ["cocaine-flamingo"] = "Cocaine Flamingos",
   ["magazine"] = "Magazines",
   ["ahol-street-art"] = "Ahol Street Art",
@@ -704,6 +704,10 @@ end
 
 function LOC.L_tname(t)
   if not t then return "" end
+  if D.weapon_source and D.weapon_source[t.id] and t.en and t.en ~= "" then
+    if LOC.is_en() then return t.en .. " (alternate location)" end
+    return t.name .. "（同一武器）"
+  end
   if LOC.is_en() and t.en and t.en ~= "" then return t.en end
   return t.name or ""
 end
@@ -832,6 +836,17 @@ local function ime_candidates(comp)
   return res
 end
 
+-- The two Victor spots share a key. Keep the explanation visible in both entries.
+function D.shared_card_description(id, description, english)
+  if id ~= "mk_sb1fhd3n" and id ~= "mk_n617e2xa" then return description, english end
+  local note = "尚未发现可用于单独自动完成此卡片的位置标识符。游戏报告已收集两张卡片时，两处记录将同时完成。"
+  local note_en = "Individual location identifiers have not been discovered for automatic completion of a single card. Both entries complete when the game reports two cards found."
+  local function append(text, addition)
+    return text ~= "" and (text .. "\n" .. addition) or addition
+  end
+  return append(description, note), append(english, note_en)
+end
+
 local function load_data()
   local raw = vh.read_file(DATA_FILE)
   if not raw or raw == "" then
@@ -850,6 +865,7 @@ local function load_data()
   for i, g in ipairs(data.g or {}) do
     local b = D.buckets[(g[2] or 0) + 1] or {}
     D.groups[i] = { slug = g[1], bucket = b.slug or "", bi = (g[2] or 0) + 1, name = g[3], total = g[4] or 0, name_en = g[5] or "" }
+    if g[1] == "unique-weapon" then D.groups[i].name_en = LOC.GROUP_EN[g[1]] end
     D.gindex[g[1]] = i
     if b.slug then
       if not D.bucket_groups[b.slug] then D.bucket_groups[b.slug] = {} end
@@ -864,13 +880,19 @@ local function load_data()
       img = t[10] or "", trig = t[11] or "", thumb = t[12] or "", tag = t[13] or "",
       desc_en = t[14] or "", area_en = t[15] or "",
     }
+    task.desc, task.desc_en = D.shared_card_description(task.id, task.desc, task.desc_en)
     D.tasks[#D.tasks + 1] = task
     D.byid[task.id] = task
     if not D.bygroup[task.gi] then D.bygroup[task.gi] = {} end
     local bg = D.bygroup[task.gi]
+    task.group_pos = #bg + 1
     bg[#bg + 1] = task
   end
   D.guides = data.u or {}
+  local guide = D.guides["unique-weapon"]
+  if guide and type(guide.how_en) == "string" then
+    guide.how_en = guide.how_en:gsub("Gun Collection", LOC.GROUP_EN["unique-weapon"])
+  end
   for _, lb in ipairs(data.l or {}) do
     D.labels[#D.labels + 1] = { lb[1], lb[2] or 0, lb[3] or 0, lb[4] or lb[1] }
   end
@@ -941,6 +963,73 @@ local function load_data()
   return true
 end
 
+-- Game-derived completion is session-only. S.done remains the manual save.
+D.game_done = {}
+D.weapon_source = {}
+-- Model rows live only in the category list. Never add them to map tasks,
+-- routing, or manual saves.
+function D.add_weapon_models(cfg, reader)
+  local names = cfg.weapon_names
+  if type(names) ~= "table" or not D.gindex or D.gindex["base-weapons"] then return end
+  local guns = D.groups[D.gindex["unique-weapon"]]
+  local list = guns and D.bucket_groups[guns.bucket]
+  if not list then return end
+  local gi, rows = #D.groups + 1, {}
+  for id in pairs(cfg.weapon_discovery) do
+    local name = names[id]
+    if type(name) ~= "string" or not name:find("%S") or name:find("%c") or #name > 128 then
+      vh.log("invalid base weapon label, skipping model list")
+      return
+    end
+    rows[#rows + 1] = {id=id, gi=gi, name=name, en=name, model=true}
+  end
+  table.sort(rows, function(a,b) return a.name < b.name end)
+  local slug = "base-weapons"
+  D.groups[gi] = {slug=slug, bucket=guns.bucket, bi=guns.bi, name="武器",
+    name_en="Weapons", total=#rows, models=true}
+  D.bygroup[gi], D.gindex[slug], D.model_reader = rows, gi, reader
+  for i, existing in ipairs(list) do
+    if existing == "unique-weapon" then table.insert(list,i+1,slug); break end
+  end
+end
+
+function D.row_state(t)
+  if t.model then return D.model_reader:done(t.id) end
+  return D.effective_done(t.id)
+end
+
+function D.model_label(t)
+  local value = D.row_state(t)
+  if value == nil then return is_en() and "Awaiting game data" or "等待游戏数据" end
+  if value then return is_en() and "Discovered" or "已发现" end
+  return is_en() and "Undiscovered" or "未发现"
+end
+
+function D.weapon_locations(cfg, known)
+  local links = cfg.reviewed_weapon_locations
+  if links == nil then return {} end
+  if type(links) ~= "table" then return nil end
+  local group = cfg.categories["unique-weapon"]
+  if not group or group.provider ~= "stat_int" then return nil end
+  local sources = {}
+  for id, primary in pairs(links) do
+    local a, b = D.byid[id], D.byid[primary]
+    local entry = group.entries[primary]
+    if known[id] ~= "unique-weapon" or known[primary] ~= "unique-weapon" or
+        group.entries[id] or not entry or entry.semantics ~= "variant_owned" or
+        not a or not b or not a.en or a.en == "" or a.en ~= b.en or
+        not a.img or a.img == "" or a.img ~= b.img then return nil end
+    sources[id] = primary
+  end
+  return sources
+end
+function D.game_complete(id)
+  return D.game_done[D.weapon_source[id] or id] == true
+end
+function D.effective_done(id)
+  return S.done[id] ~= nil or D.game_complete(id)
+end
+
 local function compute_counts()
   D.gtotal, D.gdone, D.btotal, D.bdone = {}, {}, {}, {}
   D.total_done = 0
@@ -950,12 +1039,328 @@ local function compute_counts()
     local b = g and g.bucket or ""
     D.gtotal[gi] = (D.gtotal[gi] or 0) + 1
     D.btotal[b] = (D.btotal[b] or 0) + 1
-    if S.done[t.id] then
+    if D.effective_done(t.id) then
       D.total_done = D.total_done + 1
       D.gdone[gi] = (D.gdone[gi] or 0) + 1
       D.bdone[b] = (D.bdone[b] or 0) + 1
     end
   end
+  if D.model_reader then
+    local gi = D.gindex["base-weapons"]
+    local group = D.groups[gi]
+    local found = D.weapon_summary and D.weapon_summary.found or 0
+    D.gtotal[gi], D.gdone[gi] = group.total, found
+    D.btotal[group.bucket] = (D.btotal[group.bucket] or 0) + group.total
+    D.bdone[group.bucket] = (D.bdone[group.bucket] or 0) + found
+    D.total, D.total_done = #D.tasks + group.total, D.total_done + found
+  end
+end
+
+function D.group_complete(gi)
+  local total = D.gtotal[gi] or 0
+  return total > 0 and (D.gdone[gi] or 0) == total
+end
+
+-- Keep per-frame work proportional to changed entries, including linked pins.
+function D.update_progress_total(gi, delta, supplemental)
+  local group = D.groups[gi]
+  local bucket = group.bucket
+  D.gdone[gi] = (D.gdone[gi] or 0) + delta
+  if group.supplemental or supplemental then return end
+  D.bdone[bucket] = (D.bdone[bucket] or 0) + delta
+  D.total_done = D.total_done + delta
+end
+
+function D.update_pin(id, done)
+  if (D.game_done[id] == true) == done then return end
+  local delta = done and 1 or -1
+  D.game_done[id] = done or nil
+  if S.done[id] == nil then D.update_progress_total(D.byid[id].gi, delta, D.byid[id].supplemental) end
+  for other, primary in pairs(D.weapon_source) do
+    if primary == id and S.done[other] == nil then D.update_progress_total(D.byid[other].gi, delta) end
+  end
+end
+
+-- A private override replaces the catalog, including an explicit opt-out.
+do
+local initialized, enabled, debug_log = false, false, false
+local last_state, last_counts = nil, {}
+local bundled, scanning, started_ms, scanned, peak_ms = false, true, nil, 0, 0
+local function clock_ms()
+  if type(vh.ticks) == "function" then
+    local ok, value = pcall(vh.ticks)
+    if ok and type(value) == "number" then return value end
+  end
+  return os.time() * 1000
+end
+local function story_running()
+  if not bundled then return true end
+  if type(vh.flow_state) ~= "function" then return false end
+  local ok, state = pcall(vh.flow_state)
+  return ok and type(state) == "table" and state.running == true
+end
+local multi, last_token, token_seen = nil, nil, false
+local save_pending_native = "SCRIPT::_SAVEGAME_IS_LOAD_PENDING"
+local has_pending_check = false
+local native = "COLLECTABLE::_COLLECTABLE_GET_NUM_FOUND"
+local verified_keys = { mk_pzpetqse = 0x79ac573f }
+local entries, cursor = {}, 1
+local function diagnostic(message)
+  if debug_log then vh.log("automatic progress " .. message) end
+end
+local function clear_game_cache()
+  local changed = false
+  for id in pairs(D.game_done) do D.game_done[id] = nil; changed = true end
+  last_counts = {}
+  if D.category_totals then D.category_totals:invalidate() end
+  if D.reset_card_diagnostics then D.reset_card_diagnostics() end
+  if multi and (started_ms or not scanning) then multi:invalidate() end
+  scanning, started_ms, scanned, peak_ms = true, nil, 0, 0
+  if D.weapon_summary then changed = true end
+  D.weapon_summary = nil
+  cursor = 1
+  return changed
+end
+-- A caller with a verified save identity can supply it on every frame.
+-- Loading and player switching also invalidate the cache independently.
+function D.poll_auto_progress(save_token)
+  if token_seen and last_token ~= save_token then
+    last_token = save_token
+    if clear_game_cache() then compute_counts() end
+    return
+  end
+  last_token, token_seen = save_token, true
+  -- Check between polling intervals so a short save-load transition clears
+  -- derived state before any further reads.
+  if multi and enabled then
+    if not story_running() then
+      if clear_game_cache() then compute_counts() end
+      return
+    end
+    local ok, pending = pcall(vh.native, has_pending_check and save_pending_native or "DLC::GET_IS_LOADING_SCREEN_ACTIVE")
+    if not ok or pending ~= false then
+      if clear_game_cache() then compute_counts() end
+      return
+    end
+  end
+  local now = clock_ms()
+  if not initialized then
+    initialized = true
+    local raw = vh.read_file("auto_progress.json")
+    bundled = raw == nil
+    if bundled then raw = vh.read_file("auto_progress.defaults.json") end
+    if type(raw) ~= "string" or raw == "" then return end
+    local ok, cfg = pcall(vh.json.decode, raw)
+    if not ok or type(cfg) ~= "table" then return end
+    debug_log = cfg.diagnostics == true
+    if not bundled and (cfg.story_mode_confirmed ~= true or cfg.build_confirmed ~= "1.0.2.1") then
+      diagnostic("disabled: story/build not confirmed")
+      return
+    end
+    if bundled or cfg.schema == 2 then
+      if not bundled and cfg.allow_category_crosswalks ~= true then
+        diagnostic("disabled: category crosswalks not enabled")
+        return
+      end
+      local resolved, pending_id = pcall(vh.native_id, save_pending_native)
+      has_pending_check = resolved and pending_id and pending_id ~= 0
+      if not has_pending_check then
+        diagnostic("save-load check unavailable, using loading, switching and player checks")
+      end
+      local loaded, source = pcall(vh.read_file, "auto_progress.lua")
+      if not loaded or type(source) ~= "string" or type(load) ~= "function" then
+        vh.log("automatic progress disabled: provider module unavailable")
+        return
+      end
+      local compiled, chunk = pcall(load, source, "@auto_progress.lua", "t", _ENV)
+      if not compiled or not chunk then
+        vh.log("automatic progress disabled: provider module could not be loaded")
+        return
+      end
+      local executed, adapter = pcall(chunk)
+      if not executed or type(adapter) ~= "table" or type(adapter.new) ~= "function" then
+        vh.log("automatic progress disabled: invalid provider module")
+        return
+      end
+      local known = {}
+      for id, task in pairs(D.byid) do
+        local group = D.groups[task.gi]
+        if group then known[id] = group.slug end
+      end
+      if bundled then
+        local expanded, catalog = pcall(adapter.bundled, cfg)
+        if not expanded or not catalog then vh.log("automatic progress disabled: invalid catalog"); return end
+        cfg = catalog
+        if type(cfg.coordinates) == "table" then
+          D.item_positions = {}
+          for id, c in pairs(cfg.coordinates) do
+            local task = D.byid[id]
+            if task and type(c) == "table" and type(c.x) == "number" and
+                type(c.y) == "number" and type(c.z) == "number" then
+              D.item_positions[id] = { x = c.x, y = c.y, z = c.z }
+              task.x, task.y, task.source_z = c.x, c.y, c.z
+            end
+          end
+        end
+      end
+      local diag_ok, diag_raw = pcall(vh.read_file, "card_diagnostics.json")
+      if diag_ok and type(diag_raw) == "string" and diag_raw ~= "" and adapter.card_diagnostics then
+        local parsed, options = pcall(vh.json.decode, diag_raw)
+        if parsed and type(options) == "table" and options.enabled == true and type(options.target) == "string" then
+          D.card_observer, D.card_summary, D.reset_card_diagnostics = adapter.card_diagnostics(vh, options.target)
+        end
+      end
+      local created, batch, reason = pcall(adapter.new_categories, cfg, known, vh, bundled, D.card_observer)
+      if not created or not batch then
+        vh.log("automatic progress disabled: invalid category crosswalk")
+        return
+      end
+      local sources = D.weapon_locations(cfg, known)
+      if not sources then vh.log("invalid alternate weapon locations, ignoring links") end
+      D.weapon_source = sources or {}
+      if cfg.weapon_discovery ~= nil and not batch.weapon_discovery then
+        vh.log("weapon discovery unavailable, ignoring model list")
+      end
+      if batch.weapon_discovery then
+        D.add_weapon_models(cfg, batch.weapon_discovery)
+        if D.model_reader then compute_counts() end
+      end
+      if bundled and adapter.new_category_totals then
+        D.category_totals = adapter.new_category_totals(vh)
+        D.count_mismatch = adapter.count_mismatch
+      end
+      multi, enabled = batch, true
+      diagnostic("category crosswalks enabled for confirmed story build")
+      if not story_running() then return end
+    else
+    -- Optional local crosswalk. These candidates are inferred from a unique
+    -- style-group spatial match and require explicit operator acceptance.
+    if cfg.allow_style_candidates == true and type(cfg.style_candidates) == "table" then
+      local additions, used = {}, {}
+      for _, key in pairs(verified_keys) do used[key] = true end
+      for id, hex in pairs(cfg.style_candidates) do
+        local task = D.byid[id]
+        local group = task and D.groups[task.gi]
+        local key = type(hex) == "string" and hex:match("^0x%x%x%x%x%x%x%x%x$") and tonumber(hex)
+        if verified_keys[id] and key == verified_keys[id] then
+          -- The local crosswalk may also contain the independently verified item.
+        elseif not group or group.slug ~= "style-magazine" or not key or used[key] or verified_keys[id] then
+          vh.log("automatic progress disabled: invalid style crosswalk")
+          return
+        else
+          additions[id], used[key] = key, true
+        end
+      end
+      for id, key in pairs(additions) do verified_keys[id] = key end
+      diagnostic("provisional style crosswalk loaded")
+    end
+    local names = { "DLC::GET_IS_LOADING_SCREEN_ACTIVE", "STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS",
+      "PLAYER::IS_PLAYER_PLAYING", native }
+    for _, name in ipairs(names) do
+      local resolved, id = pcall(vh.native_id, name)
+      if not resolved or not id or id == 0 then
+        vh.log("automatic progress disabled: native unavailable " .. name)
+        return
+      end
+    end
+    for id, key in pairs(verified_keys) do entries[#entries + 1] = { id = id, key = key } end
+    table.sort(entries, function(a, b) return a.id < b.id end)
+    enabled = true
+    diagnostic("enabled for confirmed story build")
+    end
+  end
+  if not enabled then return end
+  local changed = false
+  local ok, err = pcall(function()
+    local ready = vh.native("DLC::GET_IS_LOADING_SCREEN_ACTIVE") == false and
+      vh.native("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS") == false and
+      vh.native("PLAYER::IS_PLAYER_PLAYING", 0) == true and
+      (not has_pending_check or vh.native(save_pending_native) == false)
+    local state = ready and "ready" or "waiting"
+    if state ~= last_state then diagnostic("state=" .. state); last_state = state end
+    if not ready then changed = clear_game_cache() or changed; return end
+    if multi then
+      local start = clock_ms()
+      -- Read one category each frame before the marker budget can be exhausted.
+      -- Counts are informational and never identify individual markers.
+      if D.category_totals then
+        local event = D.category_totals:poll(true, save_token, now)
+        if event and D.meteorite_notice then D.meteorite_notice(event) end
+      end
+      if not started_ms then started_ms = start end
+      if not multi:needs_sweep() then multi:restart_sweep() end
+      local ids, count = multi:step_burst(true, scanning and 12 or 256, save_token, function()
+        return clock_ms() - start >= 1
+      end, scanning and 16 or 256)
+      if multi.weapon_discovery then
+        local summary = multi.weapon_discovery:summary()
+        if D.model_reader then
+          local delta = summary.found - (D.weapon_summary and D.weapon_summary.found or 0)
+          if delta ~= 0 then D.update_progress_total(D.gindex["base-weapons"], delta) end
+        end
+        D.weapon_summary = summary
+      end
+      for _, id in ipairs(ids) do
+        local value = multi:done(id)
+        if debug_log then diagnostic("marker=" .. id .. " derived=" .. tostring(value)) end
+        D.update_pin(id, value == true)
+      end
+      if scanning then
+        scanned = scanned + count
+        local finish = clock_ms()
+        peak_ms = math.max(peak_ms, finish - start)
+        if not multi:needs_sweep() then
+          scanning = false
+          if D.card_summary then D.card_summary() end
+          vh.log(string.format("automatic progress initial scan entries=%d elapsed_ms=%d peak_slice_ms=%d",
+            scanned, finish - started_ms, peak_ms))
+        end
+      end
+      if D.card_summary and not scanning and (not D.card_summary_at or now >= D.card_summary_at) then
+        D.card_summary_at = now + 30000
+        D.card_summary()
+      end
+      return
+    end
+    local start = clock_ms()
+    for i = 1, math.min(256, #entries) do
+      if i > 1 and clock_ms() - start >= 1 then break end
+      local entry = entries[cursor]
+      cursor = cursor % #entries + 1
+      local id, key = entry.id, entry.key
+      if D.byid[id] then
+        local count = vh.native(native, key)
+        if type(count) == "number" and count >= 0 and count < math.huge and count % 1 == 0 then
+          if last_counts[id] ~= count then
+            diagnostic("provider=collectable_key id=" .. id .. " count=" .. tostring(count))
+            last_counts[id] = count
+          end
+          local done = count > 0
+          if (D.game_done[id] == true) ~= done then
+            D.game_done[id] = done or nil
+            changed = true
+          end
+        else
+          diagnostic("invalid count id=" .. id .. " type=" .. type(count))
+          last_counts[id] = nil
+          if D.game_done[id] then
+            D.game_done[id] = nil
+            changed = true
+          end
+        end
+      end
+    end
+  end)
+  if not ok then
+    enabled = false
+    changed = clear_game_cache() or changed
+    vh.log("automatic progress disabled after native error")
+  end
+  if changed then
+    compute_counts()
+    diagnostic("checklist refreshed total_done=" .. tostring(D.total_done))
+  end
+end
 end
 
 local function load_progress()
@@ -1108,12 +1513,15 @@ local function apply_destination()
     clear_waypoint_and_marker()
     return
   end
-  local key = t.id .. ":" .. tostring(t.x) .. "," .. tostring(t.y)
+  local source = (D.item_positions and D.item_positions[t.id]) or
+    (t.source_z and {x=t.x, y=t.y, z=t.source_z})
+  local x, y = source and source.x or t.x, source and source.y or t.y
+  local key = t.id .. ":" .. tostring(x) .. "," .. tostring(y)
   if key == last_key then return end
   local self_mark = S.prefs.self_marker ~= false
-  local z = ground_z(t.x, t.y)
-  active_target = { x = t.x, y = t.y, z = z }
-  local p = { x = t.x, y = t.y, z = z }
+  local z = source and source.z or ground_z(x, y)
+  active_target = { x = x, y = y, z = z, source_position = source ~= nil }
+  local p = { x = x, y = y, z = z }
   if self_mark then
     if marker then
       local ok = pcall(vh.marker_move, marker, p)
@@ -1136,7 +1544,7 @@ local function apply_destination()
 end
 
 local function refine_marker()
-  if not active_target or not marker then return end
+  if not active_target or not marker or active_target.source_position then return end
   local pz = precise_z(active_target.x, active_target.y)
   if not pz or math.abs(pz - active_target.z) < 1.5 then return end
   local old = active_target.z
@@ -1267,8 +1675,8 @@ local function current_list()
   if f == 1 and not by_dist then return arr end
   local out = {}
   for _, t in ipairs(arr) do
-    local done = S.done[t.id] ~= nil
-    if (f == 1) or (f == 2 and not done) or (f == 3 and done) then out[#out + 1] = t end
+    local done = D.row_state(t)
+    if (f == 1) or (f == 2 and done == false) or (f == 3 and done == true) then out[#out + 1] = t end
   end
   if not by_dist then return out end
   -- 按距离排序：结果按「分类 + 筛选 + 位置缓存时间」缓存，位置每刷新一次才重排
@@ -1290,6 +1698,11 @@ end
 local function notice(msg)
   ui.notice = msg or ""
   ui.notice_until = ((vh.ticks and vh.ticks()) or 0) + 3600
+end
+
+function D.meteorite_notice(event)
+  local label = is_en() and "Meteorites" or "陨石"
+  notice(string.format("%s  %d/%d", label, event.found, event.total))
 end
 
 -- ================= 视图切换与动作 =================
@@ -1391,10 +1804,14 @@ local function switch_tab(delta)
 end
 
 local function toggle_done(t)
-  if not t then return end
+  if not t or t.model then return end
+  if D.game_complete(t.id) and not S.done[t.id] then
+    notice(is_en() and "Completed in game" or "游戏中已完成")
+    return
+  end
   if S.done[t.id] then
     S.done[t.id] = nil
-    notice(TF("已取消完成：%s", LOC.L_tname(t)))
+    notice(D.game_complete(t.id) and (is_en() and "Completed in game" or "游戏中已完成") or TF("已取消完成：%s", LOC.L_tname(t)))
   else
     S.done[t.id] = { name = t.name, group = D.groups[t.gi].slug, at = os.date("%Y-%m-%d %H:%M:%S") }
     notice(TF("已标记完成：%s", LOC.L_tname(t)))
@@ -1419,7 +1836,7 @@ local function toggle_done(t)
 end
 
 local function set_destination(t)
-  if not t then return end
+  if not t or t.model then return end
   if S.active == t.id then
     S.active = nil
     S.last_selected = t.id
@@ -1441,7 +1858,7 @@ local function random_task()
   local active = S.active
   local pool = {}
   for _, t in ipairs(D.tasks) do
-    if (not S.done[t.id]) and t.id ~= active then pool[#pool + 1] = t end
+    if (not D.effective_done(t.id)) and t.id ~= active then pool[#pool + 1] = t end
   end
   if #pool == 0 then return nil end
   local recent = {}
@@ -2009,7 +2426,7 @@ local function run_search()
           end
         end
       end
-      if S.done[t.id] then score = score - 5 end
+      if D.effective_done(t.id) then score = score - 5 end
       scored[#scored + 1] = { score = score, t = t, k = en_mode and en or name }
     end
   end
@@ -3044,6 +3461,13 @@ local function footer_hints()
     if DETAIL.scrollable() then table.insert(hints, 2, { p = RSTICK, k = "滚轮/PgDn", l = "滚动说明" }) end
     return hints
   elseif v == "list" then
+    if ui.group_slug == "base-weapons" then
+      return {
+        { p = DP .. "/" .. RSTICK, k = "方向键", l = "选择" },
+        { p = LR, k = "←→", l = "筛选" },
+        { p = B, k = "Esc", l = "返回" },
+      }
+    end
     local cur = focused_task()
     local active = cur and S.active == cur.id
     local chips = (ui.chip_focus or 0) > 0
@@ -3143,7 +3567,7 @@ end
 
 local function draw_home()
   txt(T("探索莱昂尼达"), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  txt(TF("共 %s 个点位的内容索引：查位置、看说明、一键设为游戏目的地。", fmtnum(D.total)), X0, 148, 12, C.TEXT2, 0, FT.reg)
+  txt(TF("共 %s 个点位的内容索引：查位置、看说明、一键设为游戏目的地。", fmtnum(#D.tasks)), X0, 148, 12, C.TEXT2, 0, FT.reg)
   local cw2, ch, gx, gy = 553, 172, 18, 16
   local x0, y0 = X0, 174
   for i, b in ipairs(D.buckets) do
@@ -3171,7 +3595,7 @@ local function draw_home()
     local done = D.bdone[b.slug] or 0
     local cnt = fmtnum(total)
     txt(cnt, x + 24, y + 86, 36, C.WHITE, 0, FT.num)
-    txt(T("个点位"), x + 30 + #cnt * 20, y + 102, 12, C.TEXT2, 0, FT.reg)
+    txt(D.model_reader and b.slug == "collectible" and (is_en() and "items" or "项") or T("个点位"), x + 30 + #cnt * 20, y + 102, 12, C.TEXT2, 0, FT.reg)
     txt(TF("已完成 %s / %s", fmtnum(done), fmtnum(total)), x + cw2 - 26, y + 26, 12, C.GREEN, 2, FT.reg)
     txt("›", x + cw2 - 30, y + 92, 24, al(C.CHAMP, 0xCC), 2, FT.bold)
     local ratio = total > 0 and done / total or 0
@@ -3225,7 +3649,12 @@ local function draw_bucket()
   local bc = BCOL[slug] or {}
   local c1, c2 = bc.c1 or C.PINK, bc.c2 or C.ORANGE
   txt(LOC.L_bname(b), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  txt(TF("共 %s 个点位 · %d 类 · 已完成 %s", fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug])), X0, 148, 11.5, C.TEXT2, 0, FT.reg)
+  local summary = TF("共 %s 个点位 · %d 类 · 已完成 %s", fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug]))
+  if D.model_reader and slug == "collectible" then
+    summary = (is_en() and "%s items · %d groups · %s done" or "%s 项 · %d 类 · 已完成 %s"):format(
+      fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug]))
+  end
+  txt(summary, X0, 148, 11.5, C.TEXT2, 0, FT.reg)
   txt(TF("上下选择分类 · %s 进入列表 · %s 返回", pl("a"), pl("b")), X1, 122, 11, C.TEXT3, 2, FT.reg)
 
   local x, y0, w, h, step = X0, 174, 470, 45, 49
@@ -3247,12 +3676,23 @@ local function draw_bucket()
       if hov then solid(x, yy, w, h, 0xFFFFFF1C, 11) else solid(x, yy, w, h, 0xFFFFFF10, 11) end
     end
     txt(truncate(LOC.L_gname(g), 30), x + 18, yy + 6, 13.5, focused and C.CHAMP or C.TEXT, 0, FT.bold)
+    if D.category_totals and D.count_mismatch and gslug == "gold-doubloon" and
+        D.count_mismatch(D.category_totals:get(gslug), D.gdone[gi]) then
+      txt("!", x + w - (D.group_complete(gi) and 165 or 145), yy + 8, 15, C.ORANGE, 0, FT.bold)
+    end
     local total = D.gtotal[gi] or 0
     local done = D.gdone[gi] or 0
-    txt(TF("共 %s 个点位", fmtnum(total)), x + 18, yy + 25, 10.5, C.TEXT2, 0, FT.reg)
+    local caption = TF("共 %s 个点位", fmtnum(total))
+    if g.models then
+      caption = tostring(total) .. (is_en() and " models" or " 种型号")
+    end
+    txt(caption, x + 18, yy + 25, 10.5, C.TEXT2, 0, FT.reg)
     local ratio = total > 0 and done / total or 0
-    solid(x + w - 134, yy + 13, 116, 5, 0xFFFFFF26, 2.5)
-    if ratio > 0 then grad(x + w - 134, yy + 13, math.max(3, 116 * ratio), 5, C.PINK, C.ORANGE, true, 2.5, 0) end
+    local complete = D.group_complete(gi)
+    local bar_x = x + w - (complete and 154 or 134)
+    solid(bar_x, yy + 13, 116, 5, 0xFFFFFF26, 2.5)
+    if ratio > 0 then grad(bar_x, yy + 13, math.max(3, 116 * ratio), 5, C.PINK, C.ORANGE, true, 2.5, 0) end
+    if complete then txt("✓", x + w - 18, yy + 7, 15, C.GREEN, 2, FT.bold) end
     txt(TF("已完成 %s", fmtnum(done)), x + w - 18, yy + 25, 10.5, C.GREEN, 2, FT.reg)
   end
   vh.draw.clip()
@@ -3269,8 +3709,22 @@ local function draw_bucket()
     txt(LOC.L_gname(g), dx + 26, dy + 32, 18, C.CHAMP, 0, FT.bold)
     local total = D.gtotal[gi] or 0
     local done = D.gdone[gi] or 0
+    if g.models then
+      local summary = D.weapon_summary or {found=0,known=0}
+      local fmt = is_en() and "%d/%d discovered   ·   %d checked by game" or "已发现 %d/%d   ·   已读取 %d"
+      txt(fmt:format(summary.found,g.total,summary.known), dx+26,dy+66,14,C.GREEN,0,FT.bold)
+      draw_para(is_en() and "Choose Done to see the weapons discovered in this save. See Weapon Variants for special editions." or
+        "选择已完成查看当前存档已发现的武器。独特武器单独统计。", dx+26,dy+108,dw-52,nil,13,C.TEXT2,FT.reg,20)
+      return
+    end
     local pct = total > 0 and math.floor(done / total * 100 + 0.5) or 0
     txt(TF("共 %s 个点位 · 已完成 %s（%d%%）", fmtnum(total), fmtnum(done), pct), dx + 26, dy + 62, 11.5, C.TEXT2, 0, FT.reg)
+    local game_total = D.category_totals and D.category_totals:get(gslug)
+    if game_total then
+      local label = is_en() and "Game category" or "游戏分类"
+      txt(string.format("%s  %d/%d", label, game_total.found, game_total.total),
+        dx + 26, dy + 80, 11.5, C.GREEN, 0, FT.reg)
+    end
     local areas = D.top_areas[gi] or {}
     local disp_areas = areas
     if is_en() and D.area_en_of then
@@ -3279,7 +3733,7 @@ local function draw_bucket()
       for _, a in ipairs(areas) do local ea = D.area_en_of[a] or (not LOC.has_cjk(a) and a or ""); if ea ~= "" then n = n + 1; disp_areas[n] = ea end end
     end
     local area_txt = #disp_areas > 0 and (T("主要分布：") .. table.concat(disp_areas, is_en() and ", " or "、")) or T("分布：全图各地")
-    local y = dy + 86
+    local y = dy + (game_total and 102 or 86)
     y = draw_para(area_txt, dx + 26, y, dw - 52, nil, 11.5, C.TEAL, FT.reg, 17) + 8
     solid(dx + 26, y, dw - 52, 1, 0xFFFFFF22)
     y = y + 14
@@ -3725,6 +4179,12 @@ local function draw_list(is_search)
     local title = LOC.L_gname(g)
     local b = D.buckets[D.bindex[g.bucket] or 0] or {}
     local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(D.gtotal[gi]))
+    if g.models then
+      local stats = D.weapon_summary or {found=0,known=0,total=g.total}
+      local count = stats.known == stats.total and tostring(stats.found) or (tostring(stats.found) .. "+")
+      subtitle = (is_en() and "Discovered " or "已发现型号 ") ..
+        count .. "/" .. tostring(stats.total)
+    end
     txt(title, X0, 116, 20, C.CHAMP, 0, FT.bold)
     txt(subtitle, X0, 148, 11.5, C.TEXT2, 0, FT.reg)
 
@@ -3827,7 +4287,7 @@ local function draw_list(is_search)
     else
       if hov then solid(x, yy, w, h, 0xFFFFFF1C, 11) else solid(x, yy, w, h, 0xFFFFFF10, 11) end
     end
-    local done = S.done[t.id] ~= nil
+    local done = D.row_state(t)
     txt(done and "✓" or "○", x + 16, yy + 12, 14, done and C.GREEN or C.TEXT3, 0, FT.bold)
     txt(truncate(LOC.L_tname(t), 42), x + 40, yy + 5, 14, (focused and not chips_on) and C.CHAMP or C.TEXT, 0, FT.bold)
     local sub
@@ -3843,7 +4303,11 @@ local function draw_list(is_search)
     if pd then pd_s = NEAR.dist(pd) end
     local rx = x + w - (S.active == t.id and 92 or 14)
     local right_edge = rx - (pd_s ~= "" and (units(pd_s) * 10.5 + 10) or 0)
-    local sub_s = truncate(sub, math.max(6, math.floor((right_edge - (x + 40)) / 11)))
+    local group = D.groups[t.gi]
+    local number = group and group.slug == "gold-doubloon" and t.group_pos and
+      TF(" · 本类第 %s 个", tostring(t.group_pos)) or ""
+    local sub_width = math.max(6, math.floor((right_edge - (x + 40)) / 11) - units(number))
+    local sub_s = truncate(sub, sub_width) .. number
     local sx = x + 40
     txt(sub_s, sx, yy + 25, 11, C.TEXT2, 0, FT.reg)
     sx = sx + units(sub_s) * 11
@@ -3878,6 +4342,13 @@ local function draw_list(is_search)
   end
   local dx, dy, dw, dh = 524, 174, 628, 500
   local t = items[ui.list_focus]
+  if t and t.model then
+    txt(LOC.L_tname(t), dx+26,dy+40,17,C.CHAMP,0,FT.bold)
+    txt(D.model_label(t), dx+26,dy+82,14,D.row_state(t) and C.GREEN or C.TEXT2,0,FT.bold)
+    draw_para(is_en() and "This discovery follows your current story save. You can track special editions separately in Weapon Variants." or
+      "发现状态来自当前故事存档。独特武器单独统计。", dx+26,dy+122,dw-52,nil,13,C.TEXT2,FT.reg,20)
+    return
+  end
   if not t then
     solid(dx, dy, dw, dh, C.CARD_DARK, 18)
     outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
@@ -4101,7 +4572,7 @@ local function draw_pick()
     elseif hovr2 then
       solid(dx + 10, yy, dw - 20, rh - 2, 0xFFFFFF1C, 8)
     end
-    local done = S.done[t.id] ~= nil
+    local done = D.row_state(t)
     txt(string.format("%2d", i), dx + 20, yy + 7, 10.5, C.TEXT3, 0, FT.num)
     txt(done and "✓" or "○", dx + 40, yy + 6, 13, done and C.GREEN or C.TEXT3, 0, FT.bold)
     local dist = NEAR.dist(it.d)
@@ -5372,6 +5843,7 @@ end
 local input_err_logged = false
 local mouse_err_logged = false
 vh.on_frame(function()
+  if data_ok then D.poll_auto_progress() end
   local pad = vh.pad()
   if pad and type(pad.kind) == "string" and pad.kind ~= "" and pad.kind ~= PAD_KIND then
     PAD_KIND = pad.kind

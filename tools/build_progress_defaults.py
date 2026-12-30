@@ -1,0 +1,177 @@
+"""Build the standalone 1.0.2.1 mappings from pinned public data and JaviMap data.json.
+
+Run python -m tools.build_progress_defaults --data DATA_JSON --sources SOURCE_FOLDER.
+The sources folder contains three CompletionistVI files and collectibles.tsv.
+No reference code is executed. No player state or local mod configuration is read.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+
+from .build_auto_mapping import match_style, parse_style_spots
+from .import_weapon_discovery import parse_weapon_list
+
+DIGESTS = {
+    "completionist_data.luau": "9757684d92c0eae2a4061568026fa6c08b0eefe2025e29b443fcd7cf2c0dfe84",
+    "completionist_extra.luau": "d10742f88b8b04cb520d85f4cbbc62aa1ee1ef6cbbf001d53f5fb7602fd3390a",
+    "completionist_lists.luau": "7c57fc9c0083f86932b90bfdd5c27881ce353d6ad384a91a03c7f2f5ee3a7d13",
+    "collectibles.tsv": "5e27596465cee21f1de9cdd16e861ad7b4bf5cd4b21a0eb01c10257dc73528b9",
+}
+CARD = re.compile(
+    r'^\{ "c-[^"]+", ([-.\d]+), ([-.\d]+), [-.\d]+, ("(?:[^"\\]|\\.)+"), '
+    r'(?:key = 0x([a-fA-F0-9]{1,8}), )?note = "Set: ([^."]+)', re.MULTILINE
+)
+DELIGHTS = {"Cleo": "0x800d7c8a", "Lucky": "0x3ff90023"}
+OUTPUT = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker/auto_progress.defaults.json"
+
+
+def pinned(path, digest):
+    payload = path.read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(payload).hexdigest() != digest:
+        raise ValueError(f"Unexpected source revision for {path.name}")
+    return payload.decode("utf-8")
+
+
+def card_records(source, catalog):
+    catalog_keys = {"0x" + line.split("\t")[0] for line in catalog.splitlines()
+                    if line.endswith("\tcollectible cards")}
+    known = set()
+    rows = []
+    for x, y, label, key, group in CARD.findall(source):
+        name = json.loads(label)
+        if key:
+            identity = "0x" + key.lower().zfill(8)
+            known.add(identity)
+        elif group == "Delights" and name in DELIGHTS:
+            identity = DELIGHTS[name]
+        else:
+            raise ValueError("Unexpected unkeyed card")
+        rows.append((group, name, float(x), float(y), identity))
+    if len(known) != 478 or len(rows) != 480 or catalog_keys != known | set(DELIGHTS.values()):
+        raise ValueError("Public card catalog and reference rows disagree")
+    return rows
+
+
+def card_markers(pins, records):
+    index = {}
+    for row in pins:
+        group, _, title = row[7].partition(" card: ")
+        identity = group.casefold(), title.removesuffix(" (Standard)").casefold()
+        index.setdefault(identity, []).append(row)
+    matched = {}
+    used = set()
+    for group, name, x, y, key in records:
+        candidates = index.get((group.casefold(), name.casefold()), ())
+        nearby = [row[0] for row in candidates if math.hypot(row[5] - x, row[6] - y) <= 15]
+        if len(nearby) != 1 or nearby[0] in matched or key in used:
+            raise ValueError(f"Unmatched or ambiguous card in {group}: {name}")
+        matched[nearby[0]] = key
+        used.add(key)
+    return matched
+
+
+def variant_markers(rows, keys):
+    first, entries, links = {}, {}, {}
+    for row in rows:
+        marker, name, image = row[0], row[7], row[9]
+        if name not in keys:
+            raise ValueError("Variant name missing from source")
+        if name in first:
+            primary, thumb = first[name]
+            if not thumb or image != thumb:
+                raise ValueError("Alternate variant thumbnails disagree")
+            links[marker] = primary
+        else:
+            first[name] = marker, image
+            entries[marker] = keys[name]
+    return entries, links
+
+
+def variant_keys(source):
+    section = source.split('id = "variant"')[1].split('\n} },')[0]
+    pairs = re.findall(r'^\{ "[^"]+", "([^"]+)", .*?keys = \{ 0x([a-fA-F0-9]{1,8}) ', section, re.M)
+    keys = {name: "0x" + key.lower().zfill(8) for name, key in pairs}
+    if len(keys) != 130 or len(set(keys.values())) != 130:
+        raise ValueError("Unexpected variant list")
+    return keys
+
+
+def extra_markers(source, groups, review=None):
+    # Restrict to categories with matching individual collectible semantics.
+    mapping = {"art": ["ahol-street-art"], "tag": ["noflusher-tag"],
+               "mural": ["mural"], "underwater": ["underwater-discovery"],
+               "waink": ["waink-curiosity", "waink-landmark", "waink-sculpture"]}
+    result = {}
+    for family, slugs in mapping.items():
+        section = source.split('id = "' + family + '"')[1].split('} },')[0]
+        rows = re.findall(r'^\{ "[^"]+", ([-.\d]+), ([-.\d]+), [-.\d]+, (?:"([^"]*)",)?\s*key = 0x([a-fA-F0-9]{1,8})', section, re.M)
+        if not rows:
+            raise ValueError("Missing source family " + family)
+        pins = [(slug, row) for slug in slugs for row in groups[slug]]
+        edges = [[j for j,(x,y,name,k) in enumerate(rows)
+                  if math.hypot(row[5]-float(x), row[6]-float(y)) <= 5]
+                 for slug,row in pins]
+        reverse = {}
+        for matches in edges:
+            for j in matches: reverse[j] = reverse.get(j,0)+1
+        for (slug,row), matches in zip(pins,edges):
+            if review is not None:
+                review.append({"group": slug, "marker": row[0],
+                               "status": "unmatched" if not matches else "needs_identity_review"})
+            if len(matches)==1 and reverse[matches[0]]==1:
+                x,y,name,key = rows[matches[0]]
+                title = row[7].split(": ",1)[-1]
+                if name and title.casefold() == name.casefold():
+                    result.setdefault(slug,{})[row[0]] = "0x"+key.lower().zfill(8)
+                    if review is not None: review[-1]["status"] = "name_and_location_match"
+    return result
+
+
+def build(data, folder):
+    sources = {name: pinned(folder / name, digest) for name, digest in DIGESTS.items()}
+    groups = {}
+    for row in data["t"]:
+        groups.setdefault(data["g"][row[1]][0], []).append(row)
+    card_groups = {slug: rows for slug, rows in groups.items() if slug.startswith("card-")}
+    records = card_records(sources["completionist_data.luau"], sources["collectibles.tsv"])
+    matched = card_markers([row for rows in card_groups.values() for row in rows], records)
+    cards = {slug: {row[0]: matched[row[0]] for row in rows if row[0] in matched}
+             for slug, rows in card_groups.items()}
+    spots = parse_style_spots(sources["completionist_extra.luau"])
+    styles = {row["marker_id"]: row["key"] for row in match_style(data, spots, 5)
+              if row["status"] == "candidate_review"}
+    lists = sources["completionist_lists.luau"]
+    models, names = parse_weapon_list(lists)
+    variants, links = variant_markers(groups["unique-weapon"], variant_keys(lists))
+    if (len(cards), len(styles), len(variants), len(links)) != (18, 45, 123, 4):
+        raise ValueError("JaviMap groups do not match expected release")
+    return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
+                weapon_discovery=models, weapon_names=names,
+                collectibles=extra_markers(sources["completionist_extra.luau"], groups))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", required=True, type=Path)
+    parser.add_argument("--sources", required=True, type=Path)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--review-output", type=Path, help="Write unmatched marker statuses for local review")
+    args = parser.parse_args()
+    data = json.loads(args.data.read_text(encoding="utf-8-sig"))
+    result = build(data, args.sources)
+    if args.review_output:
+        groups = {}
+        for row in data["t"]:
+            groups.setdefault(data["g"][row[1]][0], []).append(row)
+        review = []
+        extra_markers(pinned(args.sources / "completionist_extra.luau", DIGESTS["completionist_extra.luau"]), groups, review)
+        args.review_output.write_text(json.dumps(review, indent=2), encoding="utf8")
+    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()
