@@ -1,0 +1,22 @@
+# World metadata · gold-doubloon · 2
+
+[Reference index](../progress-identifier-reference.md) · [Sources and licensing](../progress-identifier-reference.md#sources-and-licensing)
+
+All records remain candidates. Names identify the listed marker or source entry.
+
+| Item / region | Marker or source ID | Provider | Identifiers and metadata | Evidence |
+| --- | --- | --- | --- | --- |
+| Gold Doubloon: Shoeless Keys<br>Shoeless Keys | mk_whz9ask1 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 43<br><strong>key</strong> 0x58DDEF93<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.42 | spatial candidate |
+| Gold Doubloon: Shoeless Keys<br>Shoeless Keys | mk_y37eg978 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 44<br><strong>key</strong> 0x4932D03D<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.56 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_b6yaask7 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 7<br><strong>key</strong> 0x836E3F96<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.26 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_gbk2mcz9 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 12<br><strong>key</strong> 0xD981EA6C<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.46 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_m10f6p8r | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 10<br><strong>key</strong> 0xACCA10FD<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.49 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_m62ew6r9 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 11<br><strong>key</strong> 0xC003B770<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.48 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_pk52kd55 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 6<br><strong>key</strong> 0x35A2238F<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.22 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_rytfywkt | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 8<br><strong>key</strong> 0x8D1452E2<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.09 | spatial candidate |
+| Gold Doubloon: Vinewood Beach<br>Vinewood Beach | mk_x8ex4r5q | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 9<br><strong>key</strong> 0xD67D65B3<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.29 | spatial candidate |
+| Gold Doubloon: Washington Beach<br>Washington Beach | mk_dq3e7mt0 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 16<br><strong>key</strong> 0x1069583E<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.55 | spatial candidate |
+| Gold Doubloon: Washington Beach<br>Washington Beach | mk_tj0zx107 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 13<br><strong>key</strong> 0x55A4E2B4<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.31 | spatial candidate |
+| Gold Doubloon: Washington Beach<br>Washington Beach | mk_zsbnd5hw | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 15<br><strong>key</strong> 0xF72925BE<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.39 | spatial candidate |
+| Gold Doubloon: Washington Beach<br>Washington Beach | mk_zyfc51e5 | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 14<br><strong>key</strong> 0xE4DB8123<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.43 | spatial candidate |
+| Gold Doubloon: Wild Hog Point<br>Wild Hog Point | mk_avd7hbtj | world metadata | <strong>game_group</strong> 0x2F6D591B<br><strong>source_index</strong> 99<br><strong>key</strong> 0x3A442664<br><strong>scenario_positions</strong> 1<br><strong>distance_2d_m</strong> 0.56 | spatial candidate |
