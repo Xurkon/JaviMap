@@ -10,6 +10,8 @@ I retain alternative spatial matches and unjoined identifiers. An unjoined sourc
 
 [Open the scrollable identifier browser](https://xurkon.github.io/GTA6Bible/field-notes/identifier-browser/) for search and a fixed-height table. On GitHub, I can open individual category pages below. Each page contains at most 120 records.
 
+[Kenton’s dive sites and named treasures](kenton-dive-sites.md) · 41 pickups across seven sites
+
 ## Card numbering
 
 I use the finish in the JaviMap title and the 1-based position in each group’s catalog order. This is the position assigned by JaviMap’s loader. It does not establish the game’s displayed card number. Where a candidate key has one LC card name, I include the LC name and set for comparison.
