@@ -6,6 +6,8 @@ from pathlib import Path
 
 from tools.build_progress_defaults import (
     card_markers, card_records, pinned, variant_keys, variant_markers,
+    SIERRA_TREASURES, SIERRA_COORDINATES, sierra_treasures,
+    OTHER_WRECK_TREASURES, OTHER_WRECK_COORDINATES, other_wreck_treasures,
 )
 
 
@@ -14,6 +16,36 @@ def pin(marker, title, x=0, y=0, image="one"):
 
 
 class ProgressDefaultsTests(unittest.TestCase):
+    def test_other_wreck_mappings(self):
+        folder = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker"
+        data = json.loads((folder / "auto_progress.defaults.json").read_text(encoding="utf8"))
+        rows = [[marker, 0, "", "", "", 0, 0, name] for marker, (name, _) in OTHER_WRECK_TREASURES.items()]
+        self.assertEqual(len(other_wreck_treasures({"kenton-treasure": rows})), 12)
+        self.assertEqual(set(OTHER_WRECK_TREASURES), set(OTHER_WRECK_COORDINATES))
+        self.assertEqual(len(set(key for _, key in OTHER_WRECK_TREASURES.values())), 12)
+        for marker, (_, key) in OTHER_WRECK_TREASURES.items():
+            self.assertEqual(data["collectibles"]["kenton-treasure"][marker], key)
+            self.assertEqual(data["coordinates"][marker], OTHER_WRECK_COORDINATES[marker])
+        rows[0][7] = "Wrong"
+        with self.assertRaises(ValueError):
+            other_wreck_treasures({"kenton-treasure": rows})
+
+    def test_sierra_requires_exact_named_markers_and_coordinates(self):
+        rows = [[marker, 0, "", "", "", 0, 0, name] for marker, (name, _) in SIERRA_TREASURES.items()]
+        self.assertEqual(len(sierra_treasures({"kenton-treasure": rows})), 6)
+        self.assertEqual(set(SIERRA_TREASURES), set(SIERRA_COORDINATES))
+        self.assertEqual(len(set(key for _, key in SIERRA_TREASURES.values())), 6)
+        rows[0][7] = "Wrong"
+        with self.assertRaises(ValueError):
+            sierra_treasures({"kenton-treasure": rows})
+
+    def test_sierra_distributed_mapping(self):
+        folder = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker"
+        data = json.loads((folder / "auto_progress.defaults.json").read_text(encoding="utf8"))
+        for marker, (_, key) in SIERRA_TREASURES.items():
+            self.assertEqual(data["collectibles"]["kenton-treasure"][marker], key)
+            self.assertEqual(data["coordinates"][marker], SIERRA_COORDINATES[marker])
+
     def test_card_matching_requires_set_edition_and_mutual_distance(self):
         rows = [pin("here", "Set card: Name (Standard)"),
                 pin("gold", "Set card: Name (Gold)"),

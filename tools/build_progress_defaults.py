@@ -110,6 +110,60 @@ LAXA_TREASURES = {
     "mk_fejepmfh": ("Battered Doubloon", "0x52b83662"),
 }
 
+# Cinco Torres and Lujuriosa pickups in observed order. Positions are
+# player coordinates at the recorded transitions.
+OTHER_WRECK_TREASURES = {
+    'mk_wnw18630': ('Ceremonial Plate', "0x6c8870a3"),
+    'mk_g8br9g1k': ('Golden Glove', "0x4254a188"),
+    'mk_t7vnte30': ('Ancient Ceremonial Mask', "0x82c98b2b"),
+    'mk_zwy45d16': ('Rusty Doubloon', "0x28b6d5cb"),
+    'mk_f5csrhn3': ('Sacred Necklace', "0xeed658e3"),
+    'mk_zw7te55w': ('Jade-Eye Cup', "0x52ca3266"),
+    'mk_k0y4e52p': ('Jade-Lobe Tankard', "0x653a219b"),
+    'mk_k04d7hgy': ('Shiny Doubloon', "0x2e399177"),
+    'mk_qsfxffqc': ('Ceremonial Knife', "0x6dab17f2"),
+    'mk_cz9ak3yf': ('Golden Statuette', "0xcb19ec97"),
+    'mk_xzcxctx9': ('Golden Llama', "0x691fe532"),
+    'mk_z0ec2k87': ('Ceremonial Bowl', "0x97b48f8b"),
+}
+
+OTHER_WRECK_COORDINATES = {
+    'mk_wnw18630': {"x": -2575.534, "y": -6797.115, "z": -4.618},
+    'mk_g8br9g1k': {"x": -2563.53, "y": -6805.219, "z": -5.527},
+    'mk_t7vnte30': {"x": -2574.545, "y": -6820.788, "z": -7.06},
+    'mk_zwy45d16': {"x": -2577.172, "y": -6811.221, "z": -6.337},
+    'mk_f5csrhn3': {"x": -2564.449, "y": -6815.87, "z": -6.391},
+    'mk_zw7te55w': {"x": -2586.706, "y": -6806.949, "z": -5.495},
+    'mk_k0y4e52p': {"x": -2795.779, "y": -6904.748, "z": -9.338},
+    'mk_k04d7hgy': {"x": -2816.429, "y": -6895.848, "z": -8.334},
+    'mk_qsfxffqc': {"x": -2795.686, "y": -6888.001, "z": -8.238},
+    'mk_cz9ak3yf': {"x": -2783.105, "y": -6896.726, "z": -9.154},
+    'mk_xzcxctx9': {"x": -2771.704, "y": -6905.157, "z": -9.386},
+    'mk_z0ec2k87': {"x": -2763.538, "y": -6920.351, "z": -10.472},
+}
+
+
+# Santa Sierra pickups in observed order. Coordinates are player positions
+# at the recorded native transition, used as interaction-position estimates.
+SIERRA_TREASURES = {
+    "mk_dgm0mpg1": ("Santa Sierra Bell", "0x2b02365a"),
+    "mk_fw7sx7m8": ("Dividing Compass", "0x68e510ef"),
+    "mk_prh4gwtr": ("Ornate Pocket Watch", "0x521b7e54"),
+    "mk_by1zde2p": ("Worn Doubloon", "0x0f8ac5dd"),
+    "mk_vje8e08b": ("Silver Hip Flask", "0xc138c2c1"),
+    "mk_n8cd4r40": ("Brass Spyglass", "0x2708959b"),
+}
+
+SIERRA_COORDINATES = {
+    "mk_dgm0mpg1": {"x": -1881.109, "y": -7013.377, "z": -15.064},
+    "mk_fw7sx7m8": {"x": -1882.388, "y": -7021.268, "z": -14.649},
+    "mk_prh4gwtr": {"x": -1870.659, "y": -6998.555, "z": -14.843},
+    "mk_by1zde2p": {"x": -1867.208, "y": -6984.474, "z": -14.840},
+    "mk_vje8e08b": {"x": -1866.293, "y": -7027.200, "z": -16.782},
+    "mk_n8cd4r40": {"x": -1875.962, "y": -7034.730, "z": -15.550},
+}
+
+
 # Noche pickup order observed in game. IDs and interaction coordinates were
 # cross-referenced with the named Kenton records in GTAVIMap / LootGoblin.
 NOCHE_TREASURES = {
@@ -131,6 +185,26 @@ NOCHE_COORDINATES = {
     "mk_f0x9ngef": {"x": -2650.88, "y": -7159.93, "z": -44.28},
     "mk_w6m71wzr": {"x": -2641.51, "y": -7153.02, "z": -44.45},
 }
+
+
+def other_wreck_treasures(groups):
+    rows = {row[0]: row for row in groups["kenton-treasure"]}
+    result = {}
+    for marker, (name, key) in OTHER_WRECK_TREASURES.items():
+        if marker not in rows or rows[marker][7] != name:
+            raise ValueError("Wreck treasure marker changed: " + marker)
+        result[marker] = key
+    return result
+
+
+def sierra_treasures(groups):
+    rows = {row[0]: row for row in groups["kenton-treasure"]}
+    result = {}
+    for marker, (name, key) in SIERRA_TREASURES.items():
+        if marker not in rows or rows[marker][7] != name:
+            raise ValueError("Santa Sierra treasure marker changed: " + marker)
+        result[marker] = key
+    return result
 
 
 def noche_treasures(groups):
@@ -207,10 +281,10 @@ def build(data, folder):
     if (len(cards), len(styles), len(variants), len(links)) != (18, 45, 123, 4):
         raise ValueError("JaviMap groups do not match expected release")
     collectibles = extra_markers(sources["completionist_extra.luau"], groups)
-    collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups)}
+    collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups), **sierra_treasures(groups), **other_wreck_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
-                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES})
+                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES})
 
 
 def main():
