@@ -311,7 +311,9 @@ def build(data, folder):
     collectibles["meteorite"]["mk_mgef4dn9"] = "0x9f152003"
     collectibles["meteorite"]["mk_awh22vda"] = "0xcee94869"
     collectibles["meteorite"]["mk_x6hmxbvz"] = "0x0f7d4864"
+    collectibles["meteorite"]["mk_m2zhte1v"] = "0x5dc8e4fa"
     meteorite_coordinates = {
+        "mk_m2zhte1v": {"x": -2425.5, "y": -7026.6, "z": -59.7},
         "mk_x6hmxbvz": {"x": -1103.4, "y": -5465.2, "z": -14.5},
         "mk_awh22vda": {"x": -776.4, "y": -6590.8, "z": -36.2},
         "mk_mgef4dn9": {"x": -3003.2, "y": -6283.6, "z": -6.2},
