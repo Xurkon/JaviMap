@@ -304,11 +304,11 @@ def build(data, folder):
         raise ValueError("JaviMap groups do not match expected release")
     collectibles = extra_markers(sources["completionist_extra.luau"], groups)
     # Unique nearby marker, corroborated by the recorded LC key and pickup.
-    collectibles["meteorite"] = {"mk_zqvevgv2": "0x7f37a11f"}
+    collectibles["meteorite"] = {"mk_zqvevgv2": "0x7f37a11f", "mk_wzvetxjq": "0x9285cc47"}
     collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups), **sierra_treasures(groups), **other_wreck_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
-                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}})
+                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}, "mk_wzvetxjq": {"x": -5745.7, "y": -2983.0, "z": -2.3}})
 
 
 def main():
