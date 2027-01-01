@@ -34,7 +34,7 @@ class WreckRestoreTests(unittest.TestCase):
         lua = LuaRuntime()
         lua.execute('''
           ui={wreck_site="other",kenton_view=true,list_sort="dist",chip_focus=2}
-          D={wreck_parent={candle="noche"},wreck_children={noche={"candle"}},
+          D={wreck_parent={candle="noche"},wreck_children={noche={"candle"}},kenton_unassigned_set={},
             gindex={ ["underwater-discovery"]=1, ["kenton-treasure"]=2, other=3 },
             groups={{slug="underwater-discovery",bucket="collectibles"},
                     {slug="kenton-treasure",bucket="collectibles"},{slug="other",bucket="other"}},

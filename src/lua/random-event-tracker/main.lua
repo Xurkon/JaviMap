@@ -1059,9 +1059,24 @@ local function compute_counts()
   end
 end
 
+D.ocio_doubloons = {"mk_s04eapgp", "mk_ea5mdt0z", "mk_fyt398pa", "mk_w72fff80"}
+
+function D.display_group_stats(gi)
+  local total, done = D.gtotal[gi] or 0, D.gdone[gi] or 0
+  if gi == D.gindex["gold-doubloon"] then
+    for _, id in ipairs(D.ocio_doubloons) do
+      if D.byid[id] then
+        total = total - 1
+        if D.effective_done(id) then done = done - 1 end
+      end
+    end
+  end
+  return total, done
+end
+
 function D.group_complete(gi)
-  local total = D.gtotal[gi] or 0
-  return total > 0 and (D.gdone[gi] or 0) == total
+  local total, done = D.display_group_stats(gi)
+  return total > 0 and done == total
 end
 
 -- Keep per-frame work proportional to changed entries, including linked pins.
@@ -1687,13 +1702,18 @@ end
 
 -- Treasures remain their original tasks and retain their individual progress keys.
 -- Grouping follows the wreck names in the map descriptions.
+D.kenton_unassigned = {"mk_bavp1545", "mk_qyf8arfz", "mk_mvmwmx8f", "mk_fwgg89rn", "mk_vsfajy20"}
+D.kenton_unassigned_set = {}
+for _, id in ipairs(D.kenton_unassigned) do D.kenton_unassigned_set[id] = true end
 D.wreck_children = {
+  -- Ocio's doubloons are existing Gold Doubloons tasks, displayed with the wreck.
+  mk_qp0jwx62 = D.ocio_doubloons,
+  mk_qp0jwx62 = D.ocio_doubloons,
   mk_f09fw2tr = {"mk_cp4dbw23", "mk_yfqv8mpx", "mk_fejepmfh", "mk_eg18j6xq", "mk_kn1xn1dx"},
   mk_tkfe6ya1 = {"mk_pak42f4r", "mk_yc44j55c", "mk_svzeqzz9", "mk_f0x9ngef", "mk_wf98sfm2", "mk_w6m71wzr", "mk_qyaf416f"},
   mk_sx6h5n0m = {"mk_fw7sx7m8", "mk_prh4gwtr", "mk_dgm0mpg1", "mk_by1zde2p", "mk_vje8e08b", "mk_n8cd4r40"},
   mk_y3nrdbyv = {"mk_wnw18630", "mk_t7vnte30", "mk_zwy45d16", "mk_f5csrhn3", "mk_zw7te55w", "mk_g8br9g1k"},
   mk_kr1x5arn = {"mk_qsfxffqc", "mk_z0ec2k87", "mk_k0y4e52p", "mk_xzcxctx9", "mk_k04d7hgy", "mk_cz9ak3yf"},
-  mk_qp0jwx62 = {"mk_bavp1545", "mk_qyf8arfz", "mk_mvmwmx8f", "mk_fwgg89rn", "mk_vsfajy20"},
   mk_s8bgrpqq = {"mk_rww9qhfe", "mk_kfhdjekv", "mk_rykv8rxb", "mk_sq6h06aw", "mk_s17364g2", "mk_cam3t1zx"},
 }
 D.wreck_parent = {}
@@ -1728,15 +1748,25 @@ local function current_list()
     arr = {}
     if ui.kenton_view then
       for site in pairs(D.wreck_children) do
-        if D.byid[site] then arr[#arr + 1] = D.byid[site] end
+        if site ~= "mk_qp0jwx62" and D.byid[site] then arr[#arr + 1] = D.byid[site] end
+      end
+      for _, id in ipairs(D.kenton_unassigned) do
+        if D.byid[id] then arr[#arr + 1] = D.byid[id] end
       end
       table.sort(arr, function(a,b) return (a.en or a.id) < (b.en or b.id) end)
     else
       arr[1] = D.kenton_row()
       for _, task in ipairs(D.bygroup[gi] or {}) do
-        if not D.wreck_children[task.id] then arr[#arr + 1] = task end
+        if not D.wreck_children[task.id] or task.id == "mk_qp0jwx62" then arr[#arr + 1] = task end
       end
     end
+  end
+  if ui.group_slug == "gold-doubloon" then
+    local visible = {}
+    for _, task in ipairs(arr) do
+      if D.wreck_parent[task.id] ~= "mk_qp0jwx62" then visible[#visible + 1] = task end
+    end
+    arr = visible
   end
   local f = ui.list_filter
   local by_dist = (ui.list_sort == "dist")
@@ -1771,6 +1801,10 @@ function D.restore_destination_list(t)
   if site and underwater then
     g = D.groups[underwater]
     ui.wreck_site = site
+    ui.kenton_view = site ~= "mk_qp0jwx62" or nil
+  elseif D.kenton_unassigned_set[t.id] and underwater then
+    g = D.groups[underwater]
+    ui.wreck_site = nil
     ui.kenton_view = true
   else
     ui.wreck_site = nil
@@ -3165,6 +3199,12 @@ local function confirm_action()
       ui.list_filter, ui.list_sort, ui.list_focus, ui.list_scroll = 1, nil, 1, 1
       return
     end
+    if v == "list" and ui.group_slug == "underwater-discovery" and not ui.wreck_site
+        and task and task.id == "mk_qp0jwx62" then
+      ui.wreck_site = task.id
+      ui.list_filter, ui.list_sort, ui.list_focus, ui.list_scroll = 1, nil, 1, 1
+      return
+    end
     if v == "list" and ui.kenton_view and not ui.wreck_site and
         task and D.wreck_children[task.id] then
       ui.wreck_site = task.id
@@ -3827,12 +3867,11 @@ local function draw_bucket()
       if hov then solid(x, yy, w, h, 0xFFFFFF1C, 11) else solid(x, yy, w, h, 0xFFFFFF10, 11) end
     end
     txt(truncate(LOC.L_gname(g), 30), x + 18, yy + 6, 13.5, focused and C.CHAMP or C.TEXT, 0, FT.bold)
+    local total, done = D.display_group_stats(gi)
     if D.category_totals and D.count_mismatch and gslug == "gold-doubloon" and
-        D.count_mismatch(D.category_totals:get(gslug), D.gdone[gi]) then
+        D.count_mismatch(D.category_totals:get(gslug), done) then
       txt("!", x + w - (D.group_complete(gi) and 165 or 145), yy + 8, 15, C.ORANGE, 0, FT.bold)
     end
-    local total = D.gtotal[gi] or 0
-    local done = D.gdone[gi] or 0
     local caption = TF("共 %s 个点位", fmtnum(total))
     if g.models then
       caption = tostring(total) .. (is_en() and " models" or " 种型号")
@@ -3858,8 +3897,7 @@ local function draw_bucket()
     local gi = D.gindex[gslug]
     local g = D.groups[gi]
     txt(LOC.L_gname(g), dx + 26, dy + 32, 18, C.CHAMP, 0, FT.bold)
-    local total = D.gtotal[gi] or 0
-    local done = D.gdone[gi] or 0
+    local total, done = D.display_group_stats(gi)
     if g.models then
       local summary = D.weapon_summary or {found=0,known=0}
       local fmt = is_en() and "%d/%d discovered   ·   %d checked by game" or "已发现 %d/%d   ·   已读取 %d"
@@ -4331,7 +4369,8 @@ local function draw_list(is_search)
     if ui.kenton_view then title = is_en() and "Kenton's Treasure" or "肯顿宝藏" end
     if ui.wreck_site and D.byid[ui.wreck_site] then title = LOC.L_tname(D.byid[ui.wreck_site]) end
     local b = D.buckets[D.bindex[g.bucket] or 0] or {}
-    local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(D.gtotal[gi]))
+    local total = D.display_group_stats(gi)
+    local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(total))
     if ui.kenton_view and not ui.wreck_site then
       subtitle = is_en() and "Underwater Finds · Wrecks" or "水下发现 · 沉船"
     end
@@ -4454,10 +4493,20 @@ local function draw_list(is_search)
       local ki = D.gindex["kenton-treasure"]
       sub = (is_en() and "Wrecks and treasures" or "沉船与宝藏") .. " · " ..
         tostring(D.gdone[ki] or 0) .. "/" .. tostring(D.gtotal[ki] or 0)
+    elseif not is_search and t.id == "mk_qp0jwx62" and not ui.wreck_site then
+      local found = 0
+      for _, id in ipairs(D.ocio_doubloons) do
+        if D.effective_done(id) then found = found + 1 end
+      end
+      sub = (is_en() and "Gold Doubloons · " or "金币 · ") .. found .. "/4"
     elseif not is_search and ui.group_slug == "underwater-discovery" and ui.kenton_view and not ui.wreck_site and D.wreck_children[t.id] then
       sub = (is_en() and "Treasures · " or "宝藏 · ") .. tostring(#D.wreck_children[t.id])
     elseif ui.wreck_site and D.wreck_parent[t.id] then
-      sub = is_en() and "Treasure" or "宝藏"
+      if ui.wreck_site == "mk_qp0jwx62" then
+        sub = is_en() and "Gold Doubloon" or "金币"
+      else
+        sub = is_en() and "Treasure" or "宝藏"
+      end
     elseif is_search then
       local g = D.groups[t.gi]
       sub = LOC.L_gname(g) .. " · " .. LOC.L_area(t)
