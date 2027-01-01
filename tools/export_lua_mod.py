@@ -122,6 +122,16 @@ def main():
         dest.write_text(pytext, encoding="utf-8")
         print("wrote", dest, len(pytext), "bytes")
 
+    # 俄文数据包（由本仓库 tools/build_russian_data.py 或生成流程产出）同步到模组目录
+    import shutil
+    for base_dir in (Path(__file__).resolve().parent.parent / "src" / "lua" / "random-event-tracker",):
+        ru_src = base_dir / "data_ru.lua"
+        if ru_src.exists():
+            dest = MOD / "data_ru.lua"
+            if dest.resolve() != ru_src.resolve():
+                shutil.copy2(ru_src, dest)
+                print("wrote", dest, dest.stat().st_size, "bytes")
+
     # 顺带生成面板中文输入法字词索引 ime.json（tools/build_ime.py）
     import build_ime
     build_ime.main()

@@ -125,3 +125,37 @@ The optional TrueKeys patch still coordinates camera ownership with JaviMap. Sto
 ### Cursor visibility with TrueKeys VODKA mode
 
 I corrected the patch to let TrueKeys manage cursor visibility when its VODKA option is on. In that configuration VODKA input is disabled. The earlier patch suspended cursor management based only on the process name, which could leave the cursor visible during play. In-game verification is still pending.
+
+### Host detection, cross-module IAT and hot-reload lifecycle (2027-01-01)
+
+VODKA 1.1.5 broke mouse isolation for JaviMap while VODKA 1.1.2 still worked. Root cause chain, verified from `ViceHook.log` and read-only process inspection:
+
+1. VODKA 1.1.4+ defaults `launch.renderer` to `native`. Native mode starts `vodka-native.exe` (`--hosted`), which runs the game as `cache/native/<hash>/larp.exe` loading `hustler_game.dll`.
+2. `raw_filter::is_vodka()` matched only executable names `vodka.exe` / `vodka-continued.exe` / `vodka-legacy.exe`, so it returned `false` for `larp.exe`. The log showed `host=ViceHook` on VODKA.
+3. Because `host.is_vodka()` was false, three protections were skipped: the VODKA IAT filter, the F6 guard and PR #5's `mouse_message` left-click filter.
+4. Falling into the `!host.is_vodka()` branch ran the LMB-only `larp_isolate` WndProc hook on VODKA's `larp.exe` (`larpRawMouseSink` does not exist there -> `larpRawMouseSink WndProc hook failed` on every panel open).
+5. `GetRawInputData` / `GetRawInputBuffer` / `GetAsyncKeyState` are imported by `hustler_game.dll`, `SDL3.dll` and others, **not** by the main `larp.exe` IAT. Any filter that only scans the main executable's IAT finds 0 mouse slots on VODKA Native.
+
+Fixes implemented in `src/raw_filter.rs` and `src/lib.rs`:
+
+- **Host identity without hardcoded exe names**: `looks_like_vodka()` combines exe name (including `vodka-native.exe`), module markers (`hustler_game.dll` plus a `native`/`vodka` path segment) and locating `vodka-continued-launcher.exe` within five parent directories. Unit-tested for legacy, native and unknown-folder layouts.
+- **Cross-module IAT hooking by function name**: `raw_filter::install()` enumerates all loaded modules via Toolhelp32 and patches `GetRawInputData`, `GetRawInputBuffer` and `GetAsyncKeyState` slots in every module's IAT (skipping our own module). It stores canonical `user32.dll` pointers for trampolines so hooks never chain into another DLL's thunk or into our own hook.
+- **Event-driven on-demand install (no constant background polling)**: `raw_filter::install()` runs at three times only: backend start, input mode switch (backend restart), and each panel open (for VODKA Relay). It rescans only newly loaded modules and re-applies hooks only where a tracked slot was restored to its recorded original pointer. Slots claimed by other hook frameworks are left alone (no chain stomping). While the panel is closed the hooks stay in place but pass straight through (`blocking()` is false), avoiding repeated page-permission churn and log spam.
+- **Clean teardown**: `on_unload()` and `stop_input_backend(Relay)` call `raw_filter::uninstall()`, restoring only slots that still point to our hooks and belong to currently loaded modules (`GetModuleHandleExW(FROM_ADDRESS|UNCHANGED_REFCOUNT)` check under the loader lock). No dangling IAT pointers remain after hot reload or backend switch.
+- **Hot reload lifecycle fixes**:
+  - Removed `GET_MODULE_HANDLE_EX_FLAG_PIN` (`GetModuleHandleExW(5, ...)`) in `script_main_impl`. PIN kept every old shadow copy (`%TEMP%/ViceHook/<pid>-N/gta6-map-pad-hold.asi`) mapped forever; verified two simultaneous mappings `11704-1` and `11704-2` in `larp.exe`. Now uses flags `6` (`FROM_ADDRESS|UNCHANGED_REFCOUNT`).
+  - `script_main_impl` captures `GENERATION` at entry and exits its loop when `GENERATION` changes in `on_unload`, so a stale script thread cannot keep running `holdGamePad`/`larp_isolate`/`raw_filter::install` alongside the new copy.
+- **Honest status reporting (production default)**: on each panel open/close logs `panel hold ON (pad except START + raw mouse filter slots=N ready=true)` (or an explicit `WARNING raw mouse filter 0 active slots`), never claiming `mouse isolated` unconditionally. The duplicate-registration message is logged at most once per process.
+- **Debug-only health snapshot (default OFF)**: `isolation_health.json` is written every 2 s into the mod data directory **only when an empty flag file `isolation_health_debug.flag` exists in that same directory** (`mods\scripts\random-event-tracker\`). By default the flag is absent: no slot inspection (`health_report()`), no JSON formatting and no file writes happen. When enabled by creating the flag file, the JSON contains `{pid, host, backend, open, reader_ready, input_owner, hooks_active, hooks_tracked, pending_slots[]}` (stale entries from unloaded modules are pruned on each `install()`).
+- Verified hot reload trigger behavior: editing/copying `main.lua` reloads Lua only (`Lua mod ... reloaded after its files changed`, progress preserved). Reloading `.asi` plugins requires ViceHook's plugin reload (in-game `Insert` or console `reload`), which loads the new ASI without restarting the game (`plugins unloaded (2), loading them again` -> `ViceHookOnLoad`).
+
+### Long-term prevention plan (so input isolation does not silently regress again)
+
+1. **Never key host policy off a single executable filename**: host detection must combine process path, loaded module markers and nearby launcher files, and live in a pure, unit-tested function. Whenever VODKA/ViceHook/LMB ships a new launcher major version, add its real process/module sample to `raw_filter::tests` before release.
+2. **Never assume Raw Input lives in the main EXE's IAT**: games routinely call Raw Input from engine DLLs (`hustler_game.dll`, `SDL3.dll`) or delay-loaded DLLs. Filter by imported function name across all modules, and re-ensure hooks on panel open (plus backend start/switch) to cover late-loaded modules without a constant background timer.
+3. **Make hot reload stateless across generations**: never `PIN` our module, always unregister/stop in `on_unload`, and make every long-running loop check `GENERATION` so an old generation exits immediately. Old copies must never write IAT slots while a new copy is active.
+4. **30-second acceptance gate** (after any launcher update or hot deploy):
+   - Copy the new `.asi` into `mods\gta6-map-pad-hold.asi` and run the in-game plugin reload (`Insert` or console `reload`).
+   - Open JaviMap in game and check the `ViceHook.log` line for that open: it must read `raw mouse filter slots=N ready=true` with `N > 0` (expected 15+ on VODKA 1.1.5) and must not contain `WARNING raw mouse filter 0 active slots`.
+   - Verify in game: camera does not turn with mouse movement, left click does not fire/punch, panel clicks/wheel work, closing the panel immediately restores camera and firing, and character switching works normally.
+   - Optional deep diagnosis only: create an empty `isolation_health_debug.flag` file in `mods\scripts\random-event-tracker\`, reproduce, and inspect `isolation_health.json` (`hooks_active == hooks_tracked` and `pending_slots == []` expected). Delete both files after diagnosing so production stays clean.

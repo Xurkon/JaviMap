@@ -8,6 +8,7 @@ local OWNER_NAME = "gta6-map-panel"
 local OWNER_BLOCK = "keyboard,pad,mouse"
 local CFG_FILE = "panel_cfg.json"
 local DATA_FILE = "data.json"
+DATA_RU_FILE = "data_ru.lua"
 local PINYIN_FILE = "pinyin.json"
 local IME_FILE = "ime.json"
 local CLIP_FILE = "clip.txt"
@@ -20,11 +21,12 @@ local TOGGLE_KEY = "PAGEUP"
 
 -- ================= 颜色（0xRRGGBBAA） =================
 local C = {
-  BG1 = 0x1C0D31F6, BG2 = 0x120E22F5, CARD_DARK = 0x140F26D0,
-  WHITE = 0xFFFFFFFF, TEXT = 0xF5F2FAFF, TEXT2 = 0xCFC8DDFF, TEXT3 = 0xA39BB8FF,
-  CHAMP = 0xFFF9CBFF, PINK = 0xFD5C88FF, PINKS = 0xFFB2C6FF, ORANGE = 0xFF954CFF,
-  GOLD = 0xFFC46BFF, TEAL = 0x91DFECFF, VIOLET = 0x8A3DC1FF, MAGENTA = 0xDB35BBFF,
-  OCEAN = 0x3D5FCDFF, GREEN = 0x7BE08AFF, RED = 0xFF8A7AFF, LEMON = 0xFFFF7EFF,
+  BG1 = 0x1E1E2AE8, BG2 = 0x191922EA, CARD_DARK = 0x161620E6,
+  WHITE = 0xF8F8FBFF, TEXT = 0xF2F0F6FF, TEXT2 = 0xC2C0CCFF, TEXT3 = 0x9694A2FF,
+  INK = 0x14141AFF, INK2 = 0x4A4956FF,
+  CHAMP = 0xF8F8FBFF, PINK = 0xFD5C88FF, PINKS = 0xFD5C88FF, ORANGE = 0xFD5C88FF,
+  GOLD = 0xF2F0F6FF, TEAL = 0xFD5C88FF, VIOLET = 0xFD5C88FF, MAGENTA = 0xFD5C88FF,
+  OCEAN = 0xF2F0F6FF, GREEN = 0x8ED0A2FF, RED = 0xF08080FF, LEMON = 0xF2F0F6FF,
 }
 local function al(c, a) return (c - (c % 256)) + a end
 
@@ -69,8 +71,17 @@ local function pl(btn)
 end
 
 -- ================= 画布与文字工具 =================
-local DW, DH = 1180, 736
+local DW, DH = 1180, 680
 local V = { k = 1, ox = 0, oy = 0, sw = 1920, sh = 1080, ui = 1, host = 1 }
+V.LIST_ROWS = 12
+V.BUCKET_ROWS = 13
+V.LEFT_W = 440
+V.LEFT_BOX_X, V.LEFT_BOX_Y, V.LEFT_BOX_H = 24, 58, 568
+V.LIST_Y0, V.LIST_STEP = 138, 38
+V.SEARCH_Y0 = 122
+V.DETAIL_X, V.DETAIL_Y, V.DETAIL_W, V.DETAIL_H = 480, 58, 676, 568
+V.BUCKET_LEFT_W = 370
+V.BUCKET_Y0, V.BUCKET_STEP = 104, 39
 local FT = {}
 
 local function ensure_fonts()
@@ -95,7 +106,7 @@ local function layout()
   -- 比如 VODKA 150% 时 0.5 显示在 75%）：坐标和尺寸都除 H 做逆补偿，中心放在 0.5/H。
   -- V.cw / V.ch 是鼠标坐标（真实屏幕比例）对应的可见逻辑范围，鼠标命中换算继续用它。
   local H = V.host or 1
-  local k0 = math.min(sw * 0.90 / DW, sh * 0.88 / DH)
+  local k0 = math.min(sw * 0.64 / DW, sh * 0.74 / DH)
   local k = k0 * (V.ui or 1) / H
   V.sw, V.sh, V.k = sw, sh, k
   V.cw, V.ch = sw / H, sh / H
@@ -105,7 +116,7 @@ end
 
 -- 界面缩放（面板大小）与宿主缩放系数（向 DPI 过放大宿主做逆补偿）的档位；
 -- V.save 写回 panel_cfg.json（只改 ui_scale / host_scale，其余键原样保留）
-V.steps = { 100, 95, 90, 85, 80, 75, 67, 60, 55, 50, 45, 40 }
+V.steps = { 130, 120, 110, 100, 95, 90, 85, 80, 75, 67, 60, 55, 50 }
 V.host_steps = { 100, 125, 150 }
 function V.save()
   local cfg = {}
@@ -177,6 +188,14 @@ end
 
 local function cw(cp)
   if cp < 128 then return 0.56 end
+  -- Cyrillic (Russian): lowercase ≈0.58, uppercase ≈0.66 of em (calibrated vs Microsoft YaHei)
+  if (cp >= 0x0430 and cp <= 0x044F) or cp == 0x0451 then return 0.58 end
+  if (cp >= 0x0410 and cp <= 0x042F) or cp == 0x0401 then return 0.66 end
+  if cp == 0x00AB or cp == 0x00BB then return 0.42 end
+  if cp == 0x2014 then return 0.85 end
+  if cp == 0x2013 then return 0.5 end
+  if cp == 0x00B7 then return 0.3 end
+  if cp == 0x2018 or cp == 0x2019 or cp == 0x201C or cp == 0x201D then return 0.32 end
   return 1.0
 end
 
@@ -254,46 +273,70 @@ end
 local function draw_section(title, body, x, y, w, max_y, color)
   if not body or body == "" then return y end
   if y + 22 > max_y then return max_y end
-  solid(x, y + 3, 3.5, 13, color, 2)
-  txt(title, x + 11, y, 13, color, 0, FT.bold)
-  y = y + 23
-  y = draw_para(body, x, y, w, max_y, 12.5, C.TEXT, FT.reg, 19)
-  return y + 9
+  txt(title, x, y, 12.5, C.TEXT, 0, FT.bold)
+  y = y + 22
+  y = draw_para(body, x, y, w, max_y, 12, C.TEXT, FT.reg, 19)
+  return y + 10
 end
 
 local function draw_pill(x, y, text, size, bg, fg, h)
-  h = h or 24
-  local w = units(text) * size + size * 1.6
-  solid(x, y, w, h, bg, h / 2)
-  txt(text, x + w / 2, y + (h - size) / 2 - 1, size, fg, 1, FT.bold)
-  return x + w + 8
+  h = h or 20
+  local w = V.real_w(text, size, FT.bold) + size * 2.4
+  if w < 20 then w = units(text) * size + size * 1.4 end
+  solid(x, y, w, h, 0xFFFFFF10, 4)
+  outline(x + 0.5, y + 0.5, w - 1, h - 1, 0xFFFFFF2A, 4, 1)
+  txt(text, x + w / 2, y + (h - size) / 2 - 1, size, fg or C.TEXT2, 1, FT.bold)
+  return x + w + 6
 end
 
--- 条目 tag 配色（来源、造型类型、安保强度、动物类型、驾驶权限）
-local TAG_STYLE = {
-  ["野外拾取"] = { 0x7BE08A28, C.GREEN }, ["枪店购买"] = { 0xFF954C2E, C.ORANGE },
-  ["帮派据点"] = { 0xFF8A7A2A, C.RED }, ["特殊条件"] = { 0xDB35BB38, 0xF0A8FFFF },
-  ["任务获取"] = { 0x3D5FCD45, C.TEAL },
-  ["杰森发型"] = { 0x91DFEC24, C.TEAL }, ["杰森胡子"] = { 0x7BE08A24, C.GREEN },
-  ["露西娅发型"] = { 0xFD5C8832, C.PINKS }, ["露西娅妆容"] = { 0xFFC46B2A, C.GOLD },
-  ["纹身"] = { 0x8A3DC145, 0xD6A8FFFF },
-  ["安保高"] = { 0xFF8A7A2A, C.RED }, ["安保中"] = { 0xFF954C2E, C.ORANGE }, ["安保低"] = { 0x7BE08A28, C.GREEN },
-  ["哺乳"] = { 0x91DFEC24, C.TEAL }, ["爬行"] = { 0x7BE08A24, C.GREEN }, ["鸟类"] = { 0xFFFF7E24, C.LEMON },
-  ["直接开"] = { 0x7BE08A28, C.GREEN }, ["已上锁"] = { 0xFF954C2E, C.ORANGE }, ["需克隆器"] = { 0xFF8A7A2A, C.RED },
-  ["固定车位"] = { 0x7BE08A28, C.GREEN }, ["刷街车型"] = { 0xFF954C2E, C.ORANGE },
-  ["任务专属"] = { 0xDB35BB38, 0xF0A8FFFF }, ["任务关联"] = { 0x3D5FCD45, C.TEAL },
-  ["6辆汽车序列"] = { 0x7BE08A28, C.GREEN }, ["追加摩托委托"] = { 0xFF954C2E, C.ORANGE },
-  ["不羁零件"] = { 0x91DFEC24, C.TEAL }, ["利雅塔零件"] = { 0x7BE08A28, C.GREEN },
-  ["曼巴零件"] = { 0xFF954C2E, C.ORANGE }, ["组装零件"] = { 0xDB35BB38, 0xF0A8FFFF },
-  ["扫10个解锁"] = { 0x91DFEC24, C.TEAL }, ["1010委托"] = { 0x91DFEC24, C.TEAL },
-  ["提前获取法"] = { 0x7BE08A28, C.GREEN }, ["收藏自用参考"] = { 0x3D5FCD45, C.TEAL },
-  ["裸体派对"] = { 0xFD5C8832, C.PINKS },
-  ["固定机位"] = { 0x7BE08A28, C.GREEN }, ["装备补给"] = { 0x91DFEC24, C.TEAL },
+function V.silver(x, y, w, h)
+  grad(x, y, w, h, 0xFFFFFFFF, 0xD8D4E2E6, true, 2, 0)
+end
+
+function V.row(x, y, w, h, mark, focus_on, hov)
+  if mark and focus_on then
+    V.silver(x, y, w, h)
+  elseif mark then
+    solid(x, y, w, h, 0xFFFFFF10, 0)
+    solid(x, y, 3, h, C.PINK, 0)
+  elseif hov then
+    solid(x, y, w, h, 0xFFFFFF0E, 0)
+  else
+    solid(x, y + h - 1, w, 1, 0xFFFFFF16, 0)
+  end
+end
+
+-- 用两条线段画对勾：内置字体没有「✓」字形，用 txt("✓") 会画成空心方框
+function V.check(x, y, size, color, thick)
+  vh.draw.line(P(x + size * 0.15), Q(y + size * 0.55), P(x + size * 0.40), Q(y + size * 0.80), FS(thick or 1.6), color)
+  vh.draw.line(P(x + size * 0.40), Q(y + size * 0.80), P(x + size * 0.86), Q(y + size * 0.22), FS(thick or 1.6), color)
+end
+
+function V.btn_white(x, y, w, h, label, size, hov)
+  solid(x, y, w, h, hov and C.PINK or C.WHITE, 3)
+  txt(label, x + w / 2, y + (h - size) / 2 - 1, size, hov and C.WHITE or C.INK, 1, FT.bold)
+end
+
+function V.btn_outline(x, y, w, h, label, size, hov)
+  solid(x, y, w, h, hov and 0xFFFFFF1E or 0xFFFFFF10, 3)
+  outline(x + 0.5, y + 0.5, w - 1, h - 1, hov and 0xFFFFFFAA or 0xFFFFFF38, 3, 1)
+  txt(label, x + w / 2, y + (h - size) / 2 - 1, size, C.WHITE, 1, FT.reg)
+end
+
+function V.panel(x, y, w, h, r)
+  solid(x, y, w, h, 0x15151EE8, r or 3)
+  outline(x + 0.5, y + 0.5, w - 1, h - 1, 0xFFFFFF22, r or 3, 1)
+end
+
+-- Tag signal color: only blocking conditions (locked / cloner / security high or med) get amber.
+-- Everything else stays neutral so list & detail never fight the pink theme accent.
+local TAG_BLOCK = {
+  ["已上锁"] = true, ["需克隆器"] = true, ["安保高"] = true, ["安保中"] = true,
 }
+local AMBER = 0xEBB86CFF
 local function tag_colors(tag)
-  local st = TAG_STYLE[tag]
-  if st then return st[1], st[2] end
-  return al(C.OCEAN, 0x36), C.TEXT2
+  if tag and TAG_BLOCK[tag] then return 0xEBB86C24, AMBER end
+  return 0xFFFFFF12, C.TEXT2
 end
 
 -- ================= 数据加载 =================
@@ -325,30 +368,186 @@ local S = {
   recent_search = {},
 }
 -- ================= 中英文界面语言（单表 LOC，避免顶层 local 超 200 上限） =================
-local LOC = { SYS_LANG = "zh", LANG_MODES = { "auto", "zh", "en" }, MISSING_ZH = {} }
+local LOC = { SYS_LANG = "zh", LANG_MODES = { "auto", "zh", "en", "ru" }, MISSING_ZH = {} }
 
 function LOC.has_cjk(str)
   if not str then return false end
   return string.find(str, "[\228-\233][\128-\191][\128-\191]") ~= nil
 end
 
+function LOC.is_cyr(str)
+  if not str then return false end
+  return str:find("[\208\209][\128-\191]") ~= nil
+end
+
 function LOC.refresh_sys_lang()
   local ok, raw = pcall(vh.read_file, "sys_lang.txt")
   if ok and type(raw) == "string" then
     raw = raw:gsub("%s+", ""):lower()
-    if raw == "zh" or raw == "en" then LOC.SYS_LANG = raw end
+    if raw == "zh" or raw == "en" or raw == "ru" then LOC.SYS_LANG = raw end
   end
 end
 LOC.refresh_sys_lang()
 
-function LOC.is_en()
+function LOC.lang()
   local m = S.lang_mode or "auto"
-  if m == "en" then return true end
-  if m == "zh" then return false end
-  return LOC.SYS_LANG ~= "zh"
+  if m == "zh" or m == "en" or m == "ru" then return m end
+  return LOC.SYS_LANG == "zh" and "zh" or (LOC.SYS_LANG == "ru" and "ru" or "en")
+end
+
+function LOC.is_ru()
+  local m = S.lang_mode or "auto"
+  local on = (m == "ru") or (m == "auto" and LOC.SYS_LANG == "ru")
+  if on and LOC.RU_PACK == nil and LOC.ensure_ru_pack then LOC.ensure_ru_pack() end
+  return on
+end
+
+function LOC.is_en()
+  return LOC.lang() ~= "zh"
+end
+
+function LOC.plural_ru(n)
+  local x = math.abs(tonumber(n) or 0) % 100
+  local d = x % 10
+  if x >= 11 and x <= 14 then return "точек" end
+  if d == 1 then return "точка" end
+  if d >= 2 and d <= 4 then return "точки" end
+  return "точек"
+end
+
+-- Unicode lower/upper for Latin ASCII + Cyrillic (Lua string.lower only handles ASCII)
+function LOC.case_map(s, to_upper)
+  s = tostring(s or "")
+  if to_upper then
+    s = s:upper()
+    if s:find("[\208\209]") then
+      if not LOC._L2U then
+        local m = {}
+        for cp = 0x430, 0x44F do m[utf8.char(cp)] = utf8.char(cp - 32) end
+        m[utf8.char(0x451)] = utf8.char(0x401)
+        LOC._L2U = m
+      end
+      s = s:gsub("[\208\209][\128-\191]", LOC._L2U)
+    end
+  else
+    s = s:lower()
+    if s:find("[\208\209]") then
+      if not LOC._U2L then
+        local m = {}
+        for cp = 0x410, 0x42F do m[utf8.char(cp)] = utf8.char(cp + 32) end
+        m[utf8.char(0x401)] = utf8.char(0x451)
+        LOC._U2L = m
+      end
+      s = s:gsub("[\208\209][\128-\191]", LOC._U2L)
+    end
+  end
+  return s
+end
+
+function LOC.lower(s) return LOC.case_map(s, false) end
+function LOC.upper(s) return LOC.case_map(s, true) end
+
+-- Fold ё->е in search haystacks/queries so Russian players find both spellings
+function LOC.fold_search(s)
+  s = LOC.lower(s)
+  if s:find("ё", 1, true) then s = s:gsub("ё", "е") end
+  return s
+end
+
+-- Load data_ru.lua once (returns its table; never leaves globals behind)
+function LOC.ensure_ru_pack()
+  if LOC.RU_PACK ~= nil then return LOC.RU_PACK end
+  local pk = nil
+  -- Prefer require (native in ViceHook Lua sandbox, resolves in mod folder); fallback to load(vh.read_file())
+  local ok_req, mod = pcall(require, "data_ru")
+  if ok_req and type(mod) == "table" and type(mod.t) == "table" then
+    pk = mod
+  else
+    local raw = vh.read_file(DATA_RU_FILE)
+    if not raw or raw == "" then
+      vh.log("data_ru.lua missing — Russian mode falls back to English data")
+      LOC.RU_PACK = false
+      return false
+    end
+    local loader, err = load(raw, "=data_ru", "t", {})
+    if not loader then
+      vh.log("data_ru.lua compile failed: " .. tostring(err))
+      LOC.RU_PACK = false
+      return false
+    end
+    local ok, res = pcall(loader)
+    if ok and type(res) == "table" and type(res.t) == "table" then pk = res end
+  end
+  if not pk then
+    vh.log("data_ru.lua could not be loaded")
+    LOC.RU_PACK = false
+    return false
+  end
+  LOC.RU_PACK = pk
+  if pk.ui then LOC.RU = pk.ui end
+  if pk.tag_ui then LOC.TAG_RU = pk.tag_ui end
+  if pk.group_ui then LOC.GROUP_RU = pk.group_ui end
+  if pk.bucket_ui then LOC.BUCKET_RU = pk.bucket_ui end
+  if pk.tab_glyph_ui then LOC.TAB_GLYPH_RU = pk.tab_glyph_ui end
+  if pk.dirs_ui then LOC.DIRS_RU = pk.dirs_ui end
+  LOC.apply_ru_to_D()
+  return pk
+end
+
+-- Attach Russian fields onto loaded D (called at load_data end and after ensure_ru_pack)
+function LOC.apply_ru_to_D()
+  local pk = LOC.RU_PACK
+  if not pk or type(pk) ~= "table" or type(D.tasks) ~= "table" then return end
+  local n_hit = 0
+  for _, t in ipairs(D.tasks) do
+    local r = pk.t[t.id]
+    if r then
+      t.name_ru = r[1] or ""
+      t.desc_ru = r[2] or ""
+      t.area_ru = r[3] or ""
+      t.trig_ru = r[4] or ""
+      t.note_ru = r[5] or ""
+      t.tag_ru = r[6] or ""
+      n_hit = n_hit + 1
+    end
+  end
+  for i, b in ipairs(D.buckets or {}) do
+    b.name_ru = pk.b[b.slug] or (pk.bucket_ui and pk.bucket_ui[b.slug]) or ""
+  end
+  for i, g in ipairs(D.groups or {}) do
+    g.name_ru = pk.g[g.slug] or (pk.group_ui and pk.group_ui[g.slug]) or ""
+  end
+  for slug, gd in pairs(pk.u or {}) do
+    local cur = D.guides[slug]
+    if cur then
+      cur.intro_ru = gd.intro_ru or ""
+      cur.how_ru = gd.how_ru or ""
+      cur.tip_ru = gd.tip_ru or ""
+    else
+      D.guides[slug] = { intro_ru = gd.intro_ru or "", how_ru = gd.how_ru or "", tip_ru = gd.tip_ru or "" }
+    end
+  end
+  D.labels_ru = pk.l
+  D.areas_ru = pk.a
+  D.ru_ready = (n_hit > 0)
+  vh.log("Russian data attached: " .. tostring(n_hit) .. " tasks")
 end
 
 LOC.EN = {
+  [" 修改关键词"] = " to edit keywords",
+  ["Ctrl+V 粘贴中文 · 回车完成 · Esc 取消"] = "Ctrl+V paste · Enter done · Esc cancel",
+  ["←→ 换候选 · 1-5 上屏 · 回车完成"] = "Left/Right candidates · 1-5 pick · Enter done",
+  ["位置示意图暂不可用"] = "Location preview unavailable",
+  ["开关"] = "toggle",
+  ["打拼音选字，或首字母 / Ctrl+V 粘贴"] = "Pinyin, initials or Ctrl+V paste",
+  ["按 F 或 / 搜索 · 支持拼音与粘贴"] = "Press F or / to search - pinyin and Ctrl+V",
+  ["按 F 或手柄 "] = "Press F or pad ",
+  ["支持拼音选字 / 首字母 / 英文名 / Ctrl+V"] = "Pinyin / initials / English name / Ctrl+V",
+  ["没有对应候选，回车按拼音搜索"] = "No candidate; press Enter to search pinyin",
+  ["用手柄键盘打拼音选字，或输入英文 / 数字"] = "Use pad keyboard for pinyin or English / digits",
+  ["输入拼音选字或 Ctrl+V 粘贴"] = "Type pinyin to pick or Ctrl+V to paste",
+  ["进入游戏后按刷新"] = "Enter game world and press Refresh",
+  ["配图暂不可用"] = "Image unavailable",
   ["随机事件"] = "Random Events",
   ["彩蛋"] = "Easter Eggs",
   ["收集品"] = "Collectibles",
@@ -423,6 +622,7 @@ LOC.EN = {
   ["包含已完成"] = "Include done",
   ["包含已完成：%s"] = "Include done: %s",
   ["切换/确认"] = "Toggle",
+  ["切换"] = "Toggle",
   ["探索莱昂尼达"] = "Explore Leonida",
   ["共 %s 个点位的内容索引：查位置、看说明、一键设为游戏目的地。"] = "%s spots indexed: find locations, read notes, set GPS waypoints in one click.",
   ["个点位"] = "spots",
@@ -434,6 +634,8 @@ LOC.EN = {
   ["从顶部标签进入大类，选中条目后短按 %s 即可在游戏地图上设置导航点。"] = "Pick a tab above, then press %s on an entry to set a game map waypoint.",
   ["共 %s 个点位 · %d 类 · 已完成 %s"] = "%s spots · %d groups · %s done",
   ["上下选择分类 · %s 进入列表 · %s 返回"] = "Up/Down choose · %s open · %s back",
+  ["%s 进入列表"] = "%s Open list",
+  ["%s 点位 · %d 类 · 已完成 %s"] = "%s spots · %d groups · %s done",
   ["共 %s 个点位"] = "%s spots",
   ["已完成 %s"] = "Done %s",
   ["第 %d / %d 类"] = "Group %d / %d",
@@ -479,6 +681,7 @@ LOC.EN = {
   ["配图加载中…"] = "Loading image…",
   ["目的地"] = "Target",
   ["再按 %s 取消目的地"] = "%s Clear waypoint",
+  ["再按 %s 取消"] = "%s Clear waypoint",
   [" 设为目的地"] = " Set waypoint",
   ["已完成 · 长按 %s / 空格取消"] = "Done · hold %s undo",
   ["长按 %s / 空格 标记完成"] = "Hold %s / Space to mark done",
@@ -690,6 +893,10 @@ LOC.DIRS_EN = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
 
 function LOC.T(s0)
   if not s0 then return s0 end
+  if LOC.is_ru() and LOC.RU then
+    local rv = LOC.RU[s0]
+    if rv then return rv end
+  end
   if not LOC.is_en() then return s0 end
   local v = LOC.EN[s0]
   if v then return v end
@@ -708,12 +915,21 @@ function LOC.L_tname(t)
     if LOC.is_en() then return t.en .. " (alternate location)" end
     return t.name .. "（同一武器）"
   end
+  if LOC.is_ru() then
+    if t.name_ru and t.name_ru ~= "" then return t.name_ru end
+    if t.en and t.en ~= "" then return t.en end
+    return t.name or ""
+  end
   if LOC.is_en() and t.en and t.en ~= "" then return t.en end
   return t.name or ""
 end
 
 function LOC.L_area(t)
   if not t then return "" end
+  if LOC.is_ru() then
+    if t.area_ru and t.area_ru ~= "" then return t.area_ru end
+    if t.area_en and t.area_en ~= "" then return t.area_en end
+  end
   if LOC.is_en() then
     if t.area_en and t.area_en ~= "" then return t.area_en end
     if t.area and not LOC.has_cjk(t.area) then return t.area end
@@ -724,6 +940,10 @@ end
 
 function LOC.L_gname(g)
   if not g then return "" end
+  if LOC.is_ru() then
+    if g.name_ru and g.name_ru ~= "" then return g.name_ru end
+    if LOC.GROUP_RU and LOC.GROUP_RU[g.slug] then return LOC.GROUP_RU[g.slug] end
+  end
   if LOC.is_en() then
     if g.name_en and g.name_en ~= "" then return g.name_en end
     local e = LOC.GROUP_EN[g.slug]
@@ -734,17 +954,23 @@ end
 
 function LOC.L_bname(b)
   if not b then return "" end
+  if LOC.is_ru() and LOC.BUCKET_RU and LOC.BUCKET_RU[b.slug] then return LOC.BUCKET_RU[b.slug] end
   if LOC.is_en() and LOC.BUCKET_EN[b.slug] then return LOC.BUCKET_EN[b.slug] end
   return b.name or b.slug or ""
 end
 
 function LOC.tag_txt(tag)
+  if LOC.is_ru() and tag and LOC.TAG_RU then return LOC.TAG_RU[tag] or tag end
   if LOC.is_en() and tag then return LOC.TAG_EN[tag] or tag end
   return tag or ""
 end
 
 function LOC.gfield(guide, key)
   if not guide then return "" end
+  if LOC.is_ru() then
+    local rv = guide[key .. "_ru"]
+    if rv and rv ~= "" then return rv end
+  end
   if LOC.is_en() then
     local ev = guide[key .. "_en"]
     if ev and ev ~= "" then return ev end
@@ -896,6 +1122,7 @@ local function load_data()
   for _, lb in ipairs(data.l or {}) do
     D.labels[#D.labels + 1] = { lb[1], lb[2] or 0, lb[3] or 0, lb[4] or lb[1] }
   end
+  -- Russian data pack loads lazily when Russian mode is active
   D.total = #D.tasks
   D.area_en_of = {}
   for _, t in ipairs(D.tasks) do
@@ -1432,8 +1659,9 @@ local function load_progress()
   end
   if type(st.active) == "string" and D.byid[st.active] then S.active = st.active end
   if type(st.last_selected) == "string" and D.byid[st.last_selected] then S.last_selected = st.last_selected end
+
   if type(st.ui) == "table" then S.ui = st.ui end
-  if type(st.lang_mode) == "string" and (st.lang_mode == "auto" or st.lang_mode == "zh" or st.lang_mode == "en") then S.lang_mode = st.lang_mode end
+  if type(st.lang_mode) == "string" and (st.lang_mode == "auto" or st.lang_mode == "zh" or st.lang_mode == "en" or st.lang_mode == "ru") then S.lang_mode = st.lang_mode end
   -- 最近搜索：只收合法 UTF-8 的短字符串，最多 6 条（与 RECENT.MAX 一致）
   S.recent_search = {}
   if type(st.recent_search) == "table" then
@@ -1460,26 +1688,40 @@ local function nearest_str(t)
   for _, lb in ipairs(D.labels) do
     local dx, dy = lb[2] - t.x, lb[3] - t.y
     local d = math.sqrt(dx * dx + dy * dy)
-      if not best or d < best.d then best = { d = d, name = (is_en() and lb[4]) or lb[1], dx = dx, dy = dy } end
+      if not best or d < best.d then
+        local lbn = lb[1]
+        if is_en() then
+          lbn = (LOC.is_ru() and D.labels_ru and D.labels_ru[_]) and D.labels_ru[_] or (lb[4] or lb[1])
+        end
+        best = { d = d, name = lbn, dx = dx, dy = dy }
+      end
   end
   if not best then return "" end
   local atan2 = math.atan2 or math.atan
   local ang = math.deg(atan2(best.dx, best.dy)) % 360
   local idx = math.floor(((ang + 22.5) % 360) / 45) + 1
-  local direction = is_en() and (LOC.DIRS_EN[idx] or "N") or (DIRS[idx] or "北")
-  local dist
+  local direction
   if is_en() then
+    direction = (LOC.is_ru() and LOC.DIRS_RU and LOC.DIRS_RU[idx]) or LOC.DIRS_EN[idx] or "N"
+  else
+    direction = DIRS[idx] or "北"
+  end
+  local dist
+  if LOC.is_ru() then
+    if best.d < 1000 then dist = string.format("%.0f м", best.d) else dist = string.format("%.1f км", best.d / 1000) end
+  elseif is_en() then
     if best.d < 1000 then dist = string.format("%.0f m", best.d) else dist = string.format("%.1f km", best.d / 1000) end
   elseif best.d < 1000 then dist = string.format("%.0f 米", best.d) else dist = string.format("%.1f 公里", best.d / 1000) end
   return best.name .. " · " .. direction .. " " .. dist
 end
 
--- 千分位数字（5,154），只用于界面展示
+-- 千分位数字（5,154；俄语用不换行空格 5 154），只用于界面展示
 local function fmtnum(n)
   local str = tostring(math.floor(tonumber(n) or 0))
+  local sep = LOC.is_ru() and " " or ","
   local out = ""
   while #str > 3 do
-    out = "," .. string.sub(str, -3) .. out
+    out = sep .. string.sub(str, -3) .. out
     str = string.sub(str, 1, -4)
   end
   return str .. out
@@ -1489,6 +1731,13 @@ local function generic_group_intro(gi)
   local g = D.groups[gi]
   local total = D.gtotal[gi] or 0
   local areas = D.top_areas[gi] or {}
+  if LOC.is_ru() then
+    local disp = {}
+    for i, a in ipairs(areas) do disp[i] = (D.areas_ru and D.areas_ru[a]) or a end
+    local s = string.format("Категория «%s»: %d %s на карте Леонидии.", LOC.L_gname(g), total, LOC.plural_ru(total))
+    if #disp > 0 then s = s .. " Основные районы: " .. table.concat(disp, ", ") end
+    return s
+  end
   if is_en() then return string.format("Category %s: %d spots across Leonida.", LOC.L_gname(g), total) end
   local s = string.format("「%s」类内容，全图共 %d 个点位", g and g.name or "", total)
   if #areas > 0 then s = s .. "，主要分布在" .. table.concat(areas, "、") .. "等地。" else s = s .. "。" end
@@ -1610,9 +1859,9 @@ local ui = {
   confirm = nil, gate = false,
   recent = {},
   -- kb：手柄虚拟键盘显示中（只在 search_active 期间有意义）；
-  -- pick_focus：附近雷达页焦点 0 = 页头（包含已完成开关 / 抽一个按钮），1 = 雷达卡片；
-  -- pick_head：页头焦点 1 = 包含已完成，2 = 抽一个；near_focus / near_col：雷达卡片内的行 / 勾选格
-  kb = false, pick_focus = 1, pick_head = 1, near_focus = 4, near_col = 1,
+  -- pick_focus：附近雷达页焦点 0 = 页头（抽一个按钮），1 = 雷达卡片；
+  -- pick_head：页头焦点（现在只有 2 = 抽一个）；near_focus / near_col：雷达卡片内的行 / 勾选格
+  kb = false, pick_focus = 1, pick_head = 2, near_focus = 6, near_col = 1,
   -- recent_focus：搜索页空输入时「最近搜索」里手柄选中的序号（0 = 没选）
   recent_focus = 0,
   -- 详情卡正文滚动：detail_scroll 偏移像素，detail_max 可滚上限（draw_list 每帧量出来），detail_id 当前列表项
@@ -1636,16 +1885,18 @@ local KB = {
     { { k = "CLEAR", col = 0, span = 5 }, { k = "DONE", col = 5, span = 5 } },
   },
   r = 2, c = 4, in_cand = false,
-  box = { x = 524, y = 174, w = 628, h = 500 },
+  box = { x = 482, y = 104, w = 674, h = 522 },
   rx_dir = 0, rx_next = 0, lx_dir = 0, lx_next = 0,
 }
 function KB.reset()
+  if KB.sync_layout then KB.sync_layout() end
   KB.r, KB.c, KB.in_cand = 2, 4, false
 end
 -- 候选行只在中文模式、正在打拼音时出现
 function KB.cands_visible()
   return (not is_en()) and (ui.search_comp or "") ~= ""
 end
+
 -- 第 r 行里覆盖列 col 的格子序号
 function KB.cell_at(r, col)
   local row = KB.rows[r]
@@ -1660,9 +1911,36 @@ function KB.reset_all()
   KB.rx_dir, KB.rx_next, KB.lx_dir, KB.lx_next = 0, 0, 0, 0
 end
 
+KB.rows_en = KB.rows
+KB.rows_ru = {
+  { { k = "й", col = 0 }, { k = "ц", col = 1 }, { k = "у", col = 2 }, { k = "к", col = 3 }, { k = "е", col = 4 },
+    { k = "н", col = 5 }, { k = "г", col = 6 }, { k = "ш", col = 7 }, { k = "щ", col = 8 }, { k = "з", col = 9 } },
+  { { k = "ф", col = 0 }, { k = "ы", col = 1 }, { k = "в", col = 2 }, { k = "а", col = 3 }, { k = "п", col = 4 },
+    { k = "р", col = 5 }, { k = "о", col = 6 }, { k = "л", col = 7 }, { k = "д", col = 8 }, { k = "BACK", col = 9 } },
+  { { k = "ж", col = 0 }, { k = "э", col = 1 }, { k = "х", col = 2 }, { k = "ъ", col = 3 }, { k = "ё", col = 4 },
+    { k = "я", col = 5 }, { k = "ч", col = 6 }, { k = "с", col = 7 }, { k = "м", col = 8 }, { k = "и", col = 9 } },
+  { { k = "т", col = 0 }, { k = "ь", col = 1 }, { k = "б", col = 2 }, { k = "ю", col = 3 }, { k = "-", col = 4 },
+    { k = "SPACE", col = 5, span = 5 } },
+  { { k = "1", col = 0 }, { k = "2", col = 1 }, { k = "3", col = 2 }, { k = "4", col = 3 }, { k = "5", col = 4 },
+    { k = "6", col = 5 }, { k = "7", col = 6 }, { k = "8", col = 7 }, { k = "9", col = 8 }, { k = "0", col = 9 } },
+  { { k = "CLEAR", col = 0, span = 5 }, { k = "DONE", col = 5, span = 5 } },
+}
+function KB.sync_layout()
+  local want_ru = LOC.is_ru()
+  if want_ru and KB.rows ~= KB.rows_ru then
+    KB.rows = KB.rows_ru
+    KB.in_cand = false
+    KB.r, KB.c = math.min(KB.r, #KB.rows), 1
+  elseif (not want_ru) and KB.rows ~= KB.rows_en then
+    KB.rows = KB.rows_en
+    KB.in_cand = false
+    KB.r, KB.c = math.min(KB.r, #KB.rows), 1
+  end
+end
+
 -- ================= 附近雷达页 =================
 -- 目的地悬浮条（面板关着时画在屏幕上方）的状态；画法在 draw_notice 前面
-local HUD = { at = -1e9, text = "", arrived = false, progress = 0, prog_id = nil, prog_at = nil, burst = nil, last_rect = nil }
+local HUD = { at = -1e9, text = "", arrived = false, progress = 0, prog_id = nil, prog_at = nil, burst = nil, last_rect = nil, appear_at = -1e9, arrive_pulse_at = -1e9, name = "", dist_s = "", focus_after_done = nil }
 -- 读取玩家坐标一次，按直线距离挑最近的 N 个点位；不每帧重算，玩家挪出 MOVE_M 米才刷新。
 -- 雷达卡片按行聚焦：1 = 刷新，2 / 3 = 分类勾选行，4.. = 列表项。
 local NEAR = {
@@ -1670,20 +1948,21 @@ local NEAR = {
   CHECK_MS = 1500, MOVE_M = 150,
   me = { x = 0, y = 0, ok = false, at = -1e9 }, TTL = 1200, dcache = {}, dcache_at = -1, sorted = nil,
   -- 左：雷达卡片（480 宽，和分类列表的左栏一样）；右：详情卡（628 宽，和其它类子项详情卡相同）
-  box = { x = 28, y = 174, w = 480, h = 500 },
-  detail = { x = 524, y = 174, w = 628, h = 500 },
-  header = { toggle_x = 126, toggle_y = 114, toggle_w = 150, toggle_h = 28, roll_x = 1020, roll_y = 114, roll_w = 132, roll_h = 32 },
+  box = { x = 24, y = 104, w = 456, h = 522 },
+  detail = { x = 496, y = 104, w = 660, h = 522 },
+  header = { roll_x = 1028, roll_y = 58, roll_w = 128, roll_h = 30 },
   fold_w = 84, fold_h = 26, refresh_w = 70, row_h = 32,
   -- 雷达卡片第 1 行的两个按钮：1 = 筛选折叠，2 = 刷新
   head_cells = { { kind = "fold" }, { kind = "refresh" } },
-  ticks_y = 46, list_y0_ticks = 158, list_y0_fold = 76,
+  ticks_y = 44, list_y0_ticks = 184, list_y0_fold = 70,
   detail_id = nil,
   noise = { ["yellow-loot-box"] = "near_yellow_loot_box", ["scoop-container"] = "near_scoop_container" },
-  -- 筛选区 3 行 2 列（每行是一个焦点行：2 = 随机事件/彩蛋，3 = 收集品/可玩活动，4 = 黄色战利品箱/斯库普收集箱）
+  -- 筛选区 4 行：第 1~3 行 2 列，第 4 行只放「包含已完成」在左格（右格不放元素，手柄焦点进不去空位）
   ticks_rows = {
     { { pref = "near_random", bucket = "random" }, { pref = "near_egg", bucket = "egg" } },
     { { pref = "near_collectible", bucket = "collectible" }, { pref = "near_activity", bucket = "activity" } },
     { { pref = "near_yellow_loot_box", group = "yellow-loot-box" }, { pref = "near_scoop_container", group = "scoop-container" } },
+    { { pref = "near_done", done_pref = true } },
   },
 }
 
@@ -1890,7 +2169,7 @@ local function open_pick()
   ui.tab = "pick"
   ui.confirm = nil
   ui.pick_focus = 1
-  ui.pick_head = 1
+  ui.pick_head = 2
   ui.near_focus, ui.near_col = NEAR.item_base(), 1
   -- 进页取一次玩家坐标算距离
   NEAR.refresh()
@@ -2111,7 +2390,7 @@ end
 
 -- 分类筛选区是否展开（可折叠）
 function NEAR.ticks_open() return S.prefs.near_ticks_open ~= false end
--- 列表项从第几行开始：展开时 5（1 是页头两个按钮 / 2-4 是 3 行勾选格），收起时 2
+-- 列表项从第几行开始：展开时 6（1 是工具行两个按钮 / 2-5 是 4 行勾选格），收起时 2
 function NEAR.item_base() return NEAR.ticks_open() and (2 + #NEAR.ticks_rows) or 2 end
 function NEAR.ticks_at(row)
   if row == 1 then return NEAR.head_cells end
@@ -2259,7 +2538,7 @@ function NEAR.toggle_sort()
     NEAR.reset_focus()
     notice(T("恢复默认排序"))
   else
-    NEAR.chip_apply(1)
+    NEAR.chip_apply(2)
   end
 end
 
@@ -2276,8 +2555,9 @@ function NEAR.autorefresh()
 end
 
 function NEAR.dist(d)
-  if d < 1000 then return string.format(is_en() and "%.0f m" or "%.0f 米", d) end
-  return string.format(is_en() and "%.1f km" or "%.1f 公里", d / 1000)
+  local unit = is_en() and (LOC.is_ru() and { "%.0f м", "%.1f км" } or { "%.0f m", "%.1f km" }) or { "%.0f 米", "%.1f 公里" }
+  if d < 1000 then return string.format(unit[1], d) end
+  return string.format(unit[2], d / 1000)
 end
 
 -- 设为目的地并跳到它所在的列表（随机抽到用）
@@ -2350,9 +2630,10 @@ end
 
 -- 列表页顶部芯片（1 按距离 / 2 全部 / 3 未完成 / 4 已完成）—— 四个同级单选：
 --   按距离 = 全部 + 按距离排序（默认展示全部）；其余三个 = 默认排序 + 对应筛选
-function NEAR.chip_apply(ci)
+-- 筛选芯片从左到右的位置与行为映射：1 = 全部（默认排序），2 = 按距离，3 = 未完成，4 = 已完成
+function NEAR.chip_apply(pos)
   if ui.view ~= "list" then return end
-  if ci == 1 then
+  if pos == 2 then
     if ui.list_sort == "dist" and ui.list_filter == 1 then return end
     NEAR.where()
     if not NEAR.me.ok then
@@ -2365,8 +2646,8 @@ function NEAR.chip_apply(ci)
     notice(T("已按距离排序：最近的在前"))
     return
   end
-  if ci >= 2 and ci <= 4 then
-    local f = ci - 1
+  if pos == 1 or pos == 3 or pos == 4 then
+    local f = (pos == 1) and 1 or (pos - 1)
     local was_dist = (ui.list_sort == "dist")
     if not was_dist and ui.list_filter == f then return end
     ui.list_sort = nil
@@ -2388,10 +2669,8 @@ end
 function NEAR.move(dir)
   if ui.view ~= "pick" then return end
   if ui.pick_focus == 0 then
-    -- 页头：左右在「包含已完成」开关和「抽一个」按钮之间切换，下进入雷达卡片
-    if dir == "left" or dir == "right" then
-      ui.pick_head = (ui.pick_head == 1) and 2 or 1
-    elseif dir == "down" then
+    -- 页头现在只剩「抽一个」一个按钮（pick_head 恒为 2）：左右不动，↓ 进入雷达卡片第 1 行
+    if dir == "down" then
       ui.pick_focus = 1
       ui.near_focus = 1
       ui.near_col = 1
@@ -2402,24 +2681,20 @@ function NEAR.move(dir)
   if dir == "left" or dir == "right" then
     local ticks = NEAR.ticks_at(ui.near_focus)
     local n = ticks and #ticks or 0
+    if n == 0 then return end  -- 列表项上左右不移动
     if dir == "right" then
-      if ui.near_col < n then ui.near_col = ui.near_col + 1 return end
-    elseif ui.near_col > 1 then
-      ui.near_col = ui.near_col - 1 return
+      if ui.near_col < n then ui.near_col = ui.near_col + 1 end
+    else
+      if ui.near_col > 1 then ui.near_col = ui.near_col - 1 end
     end
-    -- 左列再往左 / 右列再往右：去页头的开关（左）或抽一个按钮（右）；列表项上左右不离开卡片
-    if ui.near_focus <= (NEAR.item_base() - 1) then
-      ui.pick_focus = 0
-      ui.pick_head = (dir == "left") and 1 or 2
-    end
-    return
+    return  -- 勾选行左右到头停住，不跳到页头（避免误触「抽一个」）
   end
   local last = NEAR.last_row()
   if last < 1 then return end
   if dir == "up" then
     if ui.near_focus <= 1 then
       ui.pick_focus = 0
-      ui.pick_head = 1
+      ui.pick_head = 2
       return
     end
     ui.near_focus = ui.near_focus - 1
@@ -2458,6 +2733,7 @@ function NEAR.activate()
   if ticks then
     local tk = ticks[ui.near_col]
     if tk then
+      if tk.done_pref then NEAR.toggle_done_pref() return end
       S.prefs[tk.pref] = not (S.prefs[tk.pref] == true)
       save_state()
       NEAR.refresh()
@@ -2481,20 +2757,107 @@ end
 
 local function has_whole_word(text, term)
   if text == "" or term == "" then return false end
+  local function word_byte(b)
+    if not b then return false end
+    return (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b >= 128
+  end
   local pos = 1
   while true do
     local p = string.find(text, term, pos, true)
     if not p then return false end
-    local before_ch = p > 1 and string.sub(text, p - 1, p - 1) or " "
-    local after_ch = string.sub(text, p + #term, p + #term)
-    if (p + #term > #text) and not before_ch:match("[%w]") then return true end
-    if after_ch ~= "" and not before_ch:match("[%w]") and not after_ch:match("[%w]") then return true end
+    local bb = p > 1 and string.byte(text, p - 1) or nil
+    local ba = string.byte(text, p + #term)
+    local before_ok = not word_byte(bb)
+    local after_ok = not word_byte(ba)
+    if before_ok and after_ok then return true end
     pos = p + 1
   end
 end
 
+-- Prebuilt per-task lowercase hay + scoring strings (built ONCE per session in background chunks; mode-independent)
+function LOC.sidx_row(t)
+  pcall(LOC.ensure_ru_pack)
+  local g = D.groups[t.gi] or {}
+  local b = D.buckets[D.bindex[g.bucket] or 0] or {}
+  local name = LOC.lower(t.name or "")
+  local en = LOC.lower(t.en or "")
+  local area_base = LOC.lower(t.area or "") .. " " .. LOC.lower(t.area_en or "")
+  local gname_base = LOC.lower((g.name_en or "") ~= "" and (g.name or "") .. " " .. g.name_en or g.name or "")
+  local bname_base = LOC.lower((b.slug and LOC.BUCKET_EN[b.slug]) and (LOC.BUCKET_EN[b.slug] .. " " .. (b.name or "")) or (b.name or ""))
+  local desc_base = LOC.lower(t.desc or "") .. " " .. LOC.lower(t.desc_en or "")
+  local taghay = LOC.lower(t.tag or "") .. " " .. LOC.lower(LOC.TAG_EN[t.tag] or "")
+  local ru_name = LOC.fold_search(t.name_ru or "")
+  local ru_g = (g.name_ru and g.name_ru ~= "") and g.name_ru or (D.groups[t.gi] and LOC.GROUP_RU and g.slug and LOC.GROUP_RU[g.slug]) or ""
+  local ru_b = (LOC.BUCKET_RU and b.slug and LOC.BUCKET_RU[b.slug]) or ""
+  local ru_tag = (t.tag and LOC.TAG_RU and LOC.TAG_RU[t.tag]) or t.tag or ""
+  local ar_ru_part = LOC.fold_search(t.area_ru or "")
+  local g_ru = LOC.fold_search(ru_g)
+  local b_ru = LOC.fold_search(ru_b)
+  local ru_tag_f = LOC.fold_search(ru_tag)
+  local desc_ru_f = LOC.fold_search(t.desc_ru or "")
+  local area_ru_full = area_base .. " " .. ar_ru_part
+  local gname_ru_full = gname_base .. " " .. g_ru
+  local bname_ru_full = bname_base .. " " .. b_ru
+  local taghay_ru_full = taghay .. " " .. ru_tag_f
+  local desc_ru_full = desc_base .. " " .. desc_ru_f
+  local hay_base = name .. " " .. en .. " " .. area_base .. " " .. bname_base .. " " .. gname_base .. " " .. desc_base .. " " .. taghay
+  local hay_ru_raw = (ru_name ~= "" and (ru_name .. " ") or "") .. name .. " " .. en .. " " .. area_ru_full .. " " .. bname_ru_full .. " " .. gname_ru_full .. " " .. desc_ru_full .. " " .. taghay_ru_full
+  local hay_ru = LOC.fold_search(hay_ru_raw)
+  local nf, ni, af, ai = t.nf or "", t.ni or "", t.af or "", t.ai or ""
+  local gnf, gni = g.pnf or "", g.pni or ""
+  local bnf, bni = b.pnf or "", b.pni or ""
+  local pyhay = nf .. " " .. ni .. " " .. af .. " " .. ai .. " " .. gnf .. " " .. gni .. " " .. bnf .. " " .. bni
+  return {
+    name = name, en = en, ru_name = ru_name,
+    area = area_base, gname = gname_base, bname = bname_base, desc = desc_base,
+    hay_base = hay_base, hay_ru = hay_ru, pyhay = pyhay,
+    nf = nf, ni = ni, af = af, ai = ai, gnf = gnf, gni = gni, bnf = bnf, bni = bni,
+    g_ru = g_ru, b_ru = b_ru, ar_ru = LOC.fold_search(t.area_ru or t.area or ""),
+    g_en = LOC.lower((g.name_en and g.name_en ~= "") and g.name_en or ""),
+    b_en = LOC.lower((b.slug and LOC.BUCKET_EN[b.slug]) or ""),
+    ar_en = LOC.lower(t.area_en or ""), d_en = LOC.lower(t.desc_en or ""),
+  }
+end
+
+function LOC.sidx_step(count)
+  if not LOC._sidx_rows then
+    LOC._sidx_rows = {}
+    LOC._sidx_next = 1
+    LOC._sidx_done = false
+  end
+  if LOC._sidx_done then return true end
+  local rows = LOC._sidx_rows
+  local i = LOC._sidx_next or 1
+  local total = #D.tasks
+  local n = 0
+  while i <= total and n < count do
+    if rows[i] == nil then
+      rows[i] = LOC.sidx_row(D.tasks[i])
+      n = n + 1
+    end
+    i = i + 1
+  end
+  LOC._sidx_next = i
+  local all_done = true
+  for k = 1, total do
+    if rows[k] == nil then all_done = false break end
+  end
+  if all_done then
+    LOC._sidx_done = true
+    LOC._sidx_next = total + 1
+  end
+  return LOC._sidx_done
+end
+
+if vh.every then
+  pcall(vh.every, 15, function()
+    if not LOC._sidx_done then pcall(LOC.sidx_step, 400) end
+  end)
+end
+
 local function run_search()
-  local q = string.lower(search_text())
+  local ru_mode = LOC.is_ru()
+  local q = ru_mode and LOC.fold_search(search_text()) or string.lower(search_text())
   local terms = {}
   for w in q:gmatch("%S+") do terms[#terms + 1] = w end
   if #terms == 0 then
@@ -2508,42 +2871,61 @@ local function run_search()
     ui.list_scroll = 1
     return
   end
+  if not LOC._sidx_rows then
+    LOC._sidx_rows = {}
+    LOC._sidx_next = 1
+    LOC._sidx_done = false
+  end
+  if not LOC._sidx_done then LOC.sidx_step(400) end
+  local sidx = LOC._sidx_rows
   local scored = {}
   local en_mode = is_en()
-  for _, t in ipairs(D.tasks) do
-    local name = string.lower(t.name or "")
-    local en = string.lower(t.en or "")
-    local area = string.lower(t.area or "") .. " " .. string.lower(t.area_en or "")
-    local g = D.groups[t.gi] or {}
-    local b = D.buckets[D.bindex[g.bucket] or 0] or {}
-    local gname = string.lower((g.name_en or "") ~= "" and (g.name or "") .. " " .. g.name_en or g.name or "")
-    local bname = string.lower((b.slug and LOC.BUCKET_EN[b.slug]) and (LOC.BUCKET_EN[b.slug] .. " " .. (b.name or "")) or (b.name or ""))
-    local desc = string.lower(t.desc or "") .. " " .. string.lower(t.desc_en or "")
-    local taghay = string.lower(t.tag or "") .. " " .. string.lower(LOC.TAG_EN[t.tag] or "")
-    local hay = name .. " " .. en .. " " .. area .. " " .. bname .. " " .. gname .. " " .. desc .. " " .. taghay
-    -- 拼音字段：名称/区域/分类/大类的全拼与首字母
-    local nf, ni = t.nf or "", t.ni or ""
-    local af, ai = t.af or "", t.ai or ""
-    local gnf, gni = g.pnf or "", g.pni or ""
-    local bnf, bni = b.pnf or "", b.pni or ""
-    local pyhay = nf .. " " .. ni .. " " .. af .. " " .. ai .. " " .. gnf .. " " .. gni .. " " .. bnf .. " " .. bni
+  local can_py = (not en_mode)
+  for ti, t in ipairs(D.tasks) do
+    local c = sidx[ti]
+    if not c then
+      c = LOC.sidx_row(t)
+      sidx[ti] = c
+    end
+    local hay = ru_mode and c.hay_ru or c.hay_base
     local okall = true
     for _, term in ipairs(terms) do
       if not string.find(hay, term, 1, true) then
-        -- 输入只可能是字母数字，查不到原文就再查拼音（英文界面下不混拼音首字母，避免单字母误匹配）
-        if not ((not is_en()) and term:match("^[a-z0-9]+$") and string.find(pyhay, term, 1, true)) then
+        if not (can_py and term:match("^[a-z0-9]+$") and string.find(c.pyhay, term, 1, true)) then
           okall = false; break
         end
       end
     end
     if okall then
       local score = 0
-      if en_mode then
+      if ru_mode then
+        local ru_name = c.ru_name
+        for _, term in ipairs(terms) do
+          if ru_name ~= "" then
+            if ru_name == term then
+              score = score + 240
+            elseif has_whole_word(ru_name, term) then
+              score = score + 185
+            elseif string.sub(ru_name, 1, #term) == term then
+              score = score + 140
+            elseif string.find(ru_name, term, 1, true) then
+              score = score + 95
+            end
+          end
+          if string.find(c.g_ru, term, 1, true) then score = score + 22 end
+          if string.find(c.b_ru, term, 1, true) then score = score + 16 end
+          if string.find(c.ar_ru, term, 1, true) then score = score + 16 end
+          if string.find(c.en, term, 1, true) then score = score + 12 end
+          if string.find(c.name, term, 1, true) then score = score + 8 end
+        end
+        local full_q = q:match("^%s*(.-)%s*$") or q
+        if #terms > 1 and ru_name ~= "" and full_q ~= "" then
+          if ru_name == full_q then score = score + 400
+          elseif string.sub(ru_name, 1, #full_q) == full_q then score = score + 90 end
+        end
+      elseif en_mode then
         -- 英文模式：标题命中只取标题档位分（不混描述/分类零头以免同名条目互相压位）；未命中标题才看分类/区域/正文
-        local g_en = string.lower((g.name_en and g.name_en ~= "") and g.name_en or "")
-        local b_en = string.lower((b.slug and LOC.BUCKET_EN[b.slug]) or "")
-        local ar_en = string.lower(t.area_en or "")
-        local d_en = nil
+        local en = c.en
         for _, term in ipairs(terms) do
           local p_en = string.find(en, term, 1, true)
           if p_en then
@@ -2558,30 +2940,29 @@ local function run_search()
               if not prev:match("[%w]") then score = score + 120 else score = score + 90 end
             end
           else
-            if g_en ~= "" and string.find(g_en, term, 1, true) then score = score + 22 end
-            if b_en ~= "" and string.find(b_en, term, 1, true) then score = score + 16 end
-            if ar_en ~= "" and string.find(ar_en, term, 1, true) then score = score + 16 end
-            if d_en == nil then d_en = string.lower(t.desc_en or "") end
-            if d_en ~= "" and string.find(d_en, term, 1, true) then score = score + 4 end
+            if c.g_en ~= "" and string.find(c.g_en, term, 1, true) then score = score + 22 end
+            if c.b_en ~= "" and string.find(c.b_en, term, 1, true) then score = score + 16 end
+            if c.ar_en ~= "" and string.find(c.ar_en, term, 1, true) then score = score + 16 end
+            if c.d_en ~= "" and string.find(c.d_en, term, 1, true) then score = score + 4 end
           end
         end
-        -- 多词完整查询命中英文全名或全名前缀时额外加权（如 unique buck 直接排第一）
         local full_q = q:match("^%s*(.-)%s*$") or q
         if #terms > 1 and en ~= "" and full_q ~= "" then
           if en == full_q then score = score + 400
           elseif string.sub(en, 1, #full_q) == full_q then score = score + 90 end
         end
       else
+        local name = c.name
         for _, term in ipairs(terms) do
           if string.sub(name, 1, #term) == term then score = score + 100
           elseif string.find(name, term, 1, true) then score = score + 70 end
-          if string.find(en, term, 1, true) then score = score + 40 end
-          if string.find(gname, term, 1, true) then score = score + 30 end
-          if string.find(bname, term, 1, true) then score = score + 26 end
-          if string.find(area, term, 1, true) then score = score + 20 end
-          if string.find(desc, term, 1, true) then score = score + 10 end
+          if string.find(c.en, term, 1, true) then score = score + 40 end
+          if string.find(c.gname, term, 1, true) then score = score + 30 end
+          if string.find(c.bname, term, 1, true) then score = score + 26 end
+          if string.find(c.area, term, 1, true) then score = score + 20 end
+          if string.find(c.desc, term, 1, true) then score = score + 10 end
           if term:match("^[a-z0-9]+$") then
-            -- 全拼：前缀 > 包含；首字母分值低一些，避免单字母把无关条目顶上来
+            local nf, ni, gnf, gni, bnf, bni, af, ai = c.nf, c.ni, c.gnf, c.gni, c.bnf, c.bni, c.af, c.ai
             if nf ~= "" then
               if string.sub(nf, 1, #term) == term then score = score + 88
               elseif string.find(nf, term, 1, true) then score = score + 62 end
@@ -2600,7 +2981,8 @@ local function run_search()
         end
       end
       if D.effective_done(t.id) then score = score - 5 end
-      scored[#scored + 1] = { score = score, t = t, k = en_mode and en or name }
+      local k_name = ru_mode and (c.ru_name ~= "" and c.ru_name or c.en) or (en_mode and c.en or c.name)
+      scored[#scored + 1] = { score = score, t = t, k = k_name }
     end
   end
   table.sort(scored, function(a, b)
@@ -2688,7 +3070,7 @@ local function clean_clip(raw)
   s = s:gsub("%s+", " ")
   local out, u = {}, 0
   for _, cp in utf8.codes(s) do
-    local w = (cp < 128) and 0.56 or 1.0
+    local w = cw(cp)
     if u + w > 28 then break end
     out[#out + 1] = utf8.char(cp)
     u = u + w
@@ -3057,7 +3439,7 @@ local function restore_ui()
       ui.tab = su.bucket_slug
       ui.view = "bucket"
       ui.bucket_focus = clamp_int(su.bucket_focus, 1, #gs, 1)
-      ui.bucket_scroll = clamp_int(su.bucket_scroll, 1, math.max(1, #gs - 6), 1)
+      ui.bucket_scroll = clamp_int(su.bucket_scroll, 1, math.max(1, #gs - V.BUCKET_ROWS + 1), 1)
       ui.confirm = nil
       return
     end
@@ -3072,7 +3454,7 @@ local function restore_ui()
         run_search()
         local n = #ui.search_items
         ui.list_focus = clamp_int(su.list_focus, 1, math.max(1, n), 1)
-        ui.list_scroll = clamp_int(su.list_scroll, 1, math.max(1, n - 9), 1)
+        ui.list_scroll = clamp_int(su.list_scroll, 1, math.max(1, n - V.LIST_ROWS + 1), 1)
         return
       end
     elseif view == "settings" then
@@ -3082,7 +3464,7 @@ local function restore_ui()
     elseif view == "pick" then
       open_pick()
       ui.pick_focus = (su.pick_focus == 0) and 0 or 1
-      ui.pick_head = clamp_int(su.pick_head, 1, 2, 1)
+      ui.pick_head = 2
       ui.near_focus = clamp_int(su.near_focus, 1, 64, NEAR.item_base())
       ui.near_col = clamp_int(su.near_col, 1, 4, 1)
       NEAR.clamp()
@@ -3113,13 +3495,22 @@ function LOC.cycle_lang(step)
   for i, m in ipairs(LOC.LANG_MODES) do if m == cur then idx = i end end
   idx = ((idx - 1 + (step or 1)) % #LOC.LANG_MODES) + 1
   S.lang_mode = LOC.LANG_MODES[idx]
-  if S.lang_mode == "en" then
+  if S.lang_mode ~= "zh" then
     ui.search_comp = ""
     ui.search_cands = {}
     KB.in_cand = false
   end
+  if S.lang_mode == "ru" then LOC.ensure_ru_pack() end
+  last_key = nil
+  pcall(apply_destination)
+  KB.sync_layout()
+  if ui.view == "search" and (ui.search_q or "") ~= "" then run_search() end
   save_state()
-  local label = S.lang_mode == "zh" and LOC.T("语言已设为：中文") or (S.lang_mode == "en" and LOC.T("语言已设为：English") or T("语言已设为：跟随系统"))
+  local label
+  if S.lang_mode == "zh" then label = LOC.T("语言已设为：中文")
+  elseif S.lang_mode == "en" then label = LOC.T("语言已设为：English")
+  elseif S.lang_mode == "ru" then label = T("语言已设为：Русский")
+  else label = T("语言已设为：跟随系统") end
   notice(label)
 end
 
@@ -3192,8 +3583,7 @@ local function confirm_action()
     end
   elseif v == "pick" then
     if ui.pick_focus == 0 then
-      -- 页头：1 = 包含已完成开关，2 = 抽一个
-      if ui.pick_head == 1 then NEAR.toggle_done_pref() else act_random() end
+      act_random()
     else
       NEAR.activate()
     end
@@ -3276,7 +3666,7 @@ local function back_action()
         ui.view = "bucket"
         ui.tab = ui.bucket_slug
         ui.bucket_focus = math.max(1, math.min(#gs, ui.prev_bucket_focus or 1))
-        ui.bucket_scroll = math.max(1, ui.bucket_focus - 6)
+        ui.bucket_scroll = math.max(1, ui.bucket_focus - 8)
         return
       end
     end
@@ -3319,8 +3709,8 @@ local function page_action(delta)
     ui.list_scroll = 1
     return
   end
-  ui.list_focus = math.max(1, math.min(n, ui.list_focus + delta * 9))
-  local visible = 9
+  ui.list_focus = math.max(1, math.min(n, ui.list_focus + delta * V.LIST_ROWS))
+  local visible = V.LIST_ROWS
   if ui.list_focus < ui.list_scroll then ui.list_scroll = ui.list_focus end
   if ui.list_focus >= ui.list_scroll + visible then ui.list_scroll = ui.list_focus - visible + 1 end
 end
@@ -3344,7 +3734,7 @@ local function jump_action(which)
       ui.list_scroll = 1
     else
       ui.list_focus = n
-      ui.list_scroll = math.max(1, n - 9)
+      ui.list_scroll = math.max(1, n - V.LIST_ROWS + 1)
     end
   elseif v == "settings" then
     ui.settings_focus = (which == "top") and 1 or #settings_rows()
@@ -3366,7 +3756,7 @@ local function move_action(dir)
       if c <= 2 then ui.card = c + 2 end
     end
   elseif v == "pick" then
-    -- 页头（包含已完成 / 抽一个）与雷达卡片之间移动
+    -- 页头（抽一个）与雷达卡片之间移动
     NEAR.move(dir)
   elseif v == "bucket" then
     local gs = D.bucket_groups[ui.bucket_slug] or {}
@@ -3379,7 +3769,7 @@ local function move_action(dir)
     elseif dir == "left" then ui.bucket_focus = math.max(1, ui.bucket_focus - 5)
     elseif dir == "right" then ui.bucket_focus = math.min(n, ui.bucket_focus + 5) end
     if ui.bucket_focus < ui.bucket_scroll then ui.bucket_scroll = ui.bucket_focus end
-    if ui.bucket_focus >= ui.bucket_scroll + 10 then ui.bucket_scroll = ui.bucket_focus - 9 end
+    if ui.bucket_focus >= ui.bucket_scroll + V.BUCKET_ROWS then ui.bucket_scroll = ui.bucket_focus - V.BUCKET_ROWS + 1 end
     if ui.bucket_scroll < 1 then ui.bucket_scroll = 1 end
   elseif v == "list" or v == "search" then
     local items = current_list()
@@ -3388,7 +3778,8 @@ local function move_action(dir)
       -- 顶部芯片行只归左右键管：在列表行上按左右 → 光标进芯片行（落在当前选中的芯片旁）；已在芯片行 → 移动光标
       -- 四个芯片同级单选，光标落到哪个就立即生效；到头停住不循环
       local step = (dir == "right") and 1 or -1
-      local base = ((ui.chip_focus or 0) > 0) and ui.chip_focus or ((ui.list_sort == "dist") and 1 or (ui.list_filter + 1))
+      local cur_pos = (ui.list_sort == "dist") and 2 or ((ui.list_filter == 1) and 1 or (ui.list_filter + 1))
+      local base = ((ui.chip_focus or 0) > 0) and ui.chip_focus or cur_pos
       local ni = base + step
       if ni >= 1 and ni <= 4 then
         ui.chip_focus = ni
@@ -3490,8 +3881,90 @@ local function draw_mouse_cursor()
 end
 
 -- ================= 绘制 =================
-local X0, X1 = 28, 1152
+local X0, X1 = 24, 1156
+
+function V.draw_chips(x_left, y, w_avail)
+  local on_dist = (ui.list_sort == "dist")
+  local chip_focus = (ui.chip_focus or 0)
+  local gap = 6
+  local labels = { T("全部"), T("按距离"), T("未完成"), T("已完成") }
+  local fs = LOC.is_ru() and 11 or (is_en() and 11 or 11.5)
+  local widths, total = {}, 0
+  for i = 1, 4 do
+    local w = units(labels[i]) * fs + 20
+    widths[i] = math.max(44, w)
+    total = total + widths[i] + (i > 1 and gap or 0)
+  end
+  local scale = total > w_avail and (w_avail / total) or 1
+  local cx = x_left
+  for i = 1, 4 do
+    local w = widths[i] * scale
+    local on = false
+    if i == 2 then on = on_dist else on = (not on_dist) and (ui.list_filter == (i == 1 and 1 or (i - 1))) end
+    local pos = i
+    local hov = hot(cx, y, w, 28, function() ui.chip_focus = 0; NEAR.chip_apply(pos) end)
+    if on then
+      solid(cx, y, w, 28, C.WHITE, 3)
+      txt(labels[i], cx + w / 2, y + 7, fs, C.INK, 1, FT.bold)
+    else
+      solid(cx, y, w, 28, hov and 0xFFFFFF1C or 0xFFFFFF0C, 3)
+      outline(cx + 0.5, y + 0.5, w - 1, 27, 0xFFFFFF2A, 3, 1)
+      txt(labels[i], cx + w / 2, y + 7, fs, C.TEXT2, 1, FT.reg)
+    end
+    if chip_focus == pos then outline(cx - 2, y - 2, w + 4, 32, C.PINK, 4, 1.5) end
+    cx = cx + w + gap * scale
+  end
+end
+
+
 local CW = X1 - X0
+
+function V.u8prefix(s, n)
+  local off = utf8.offset(s, n + 1)
+  return off and s:sub(1, off - 1) or s
+end
+
+function V.wrap_px(str, size, font, max_px)
+  local lines = {}
+  if not str or str == "" then return lines end
+  for para in (str .. "\n"):gmatch("(.-)\n") do
+    local line = ""
+    for word in para:gmatch("%S+") do
+      local cand = (line == "") and word or (line .. " " .. word)
+      if line ~= "" and V.real_w(cand, size, font) > max_px then
+        lines[#lines + 1] = line
+        line = word
+      else
+        line = cand
+      end
+      while V.real_w(line, size, font) > max_px do
+        local best = ""
+        for _, cp in utf8.codes(line) do
+          local ch = utf8.char(cp)
+          if V.real_w(best .. ch, size, font) > max_px then break end
+          best = best .. ch
+        end
+        if best == "" then break end
+        lines[#lines + 1] = best
+        line = line:sub(#best + 1)
+      end
+    end
+    lines[#lines + 1] = line
+  end
+  return lines
+end
+
+function V.trunc_px(str, size, font, max_px)
+  str = tostring(str or "")
+  if V.real_w(str, size, font) <= max_px then return str end
+  if utf8.len(str) == nil then return str end
+  local lo, hi = 1, utf8.len(str)
+  while lo < hi do
+    local mid = math.floor((lo + hi + 1) / 2)
+    if V.real_w(V.u8prefix(str, mid) .. "…", size, font) <= max_px then lo = mid else hi = mid - 1 end
+  end
+  return V.u8prefix(str, lo) .. "…"
+end
 
 local function truncate(s, max_units)
   if not s then return "" end
@@ -3507,95 +3980,97 @@ local function truncate(s, max_units)
 end
 
 local function draw_backdrop()
-  vh.draw.rect(0, 0, 1, 1, 0x05030966)
-  pcall(vh.draw.blur, P(0), Q(0), DX(DW), DY(DH), 0.010, 0x160B2AD8)
-  grad(0, 0, DW, DH, C.BG1, C.BG2, false, 26, 0)
-  -- 地图纹理：淡网格 + 等高环
-  for gx = 96, 1100, 76 do solid(gx, 0, 1, DH, 0xFFFFFF08) end
-  for gy = 70, 700, 70 do solid(0, gy, DW, 1, 0xFFFFFF07) end
-  outline(760, -120, 360, 360, 0xFFFFFF10, 180, 1.2)
-  outline(820, -60, 240, 240, 0xFFFFFF0C, 120, 1.2)
-  outline(60, 500, 200, 200, 0xFFFFFF0C, 40, 1.2)
-  outline(-40, 420, 260, 260, 0xFFFFFF09, 48, 1.2)
-  txt("VI", 946, 520, 210, 0xFFFFFF12, 0, FT.num)
-  outline(0.6, 0.6, DW - 1.2, DH - 1.2, 0xFFFFFF3D, 26, 1.2)
-  grad(30, 10, DW - 60, 2.4, C.OCEAN, C.ORANGE, true, 1.2, 0)
+  vh.draw.rect(0, 0, 1, 1, 0x05050A5A)
+  pcall(vh.draw.blur, P(0), Q(0), DX(DW), DY(DH), 0.012, 0x1E1E2AD8)
+  grad(0, 0, DW, DH, C.BG1, C.BG2, false, 4, 0)
+  outline(0.5, 0.5, DW - 1, DH - 1, 0xFFFFFF26, 4, 1)
 end
 
 local function draw_header()
-  grad(28, 12, 40, 40, C.OCEAN, C.MAGENTA, true, 12, 0)
-  txt("JM", 48, 21, 18, C.WHITE, 1, FT.num)
-  txt(is_en() and "JaviMap · GTA6 Map" or "GTA6 内置地图", 78, 13, 19, C.CHAMP, 0, FT.bold)
-  txt(is_en() and "by jav · JaviMap" or "加威出品 · JaviMap", 78, 39, 11.5, C.TEXT2, 0, FT.reg)
-
-  local cur = current_task()
-  if cur then
-    txt(TF("当前目的地：%s", truncate(LOC.L_tname(cur), is_en() and 34 or 18)), X1, 13, 12.5, C.CHAMP, 2, FT.bold)
-  else
-    txt(T("尚未设置目的地"), X1, 13, 12, C.TEXT3, 2, FT.reg)
-  end
-  local pct = D.total > 0 and math.floor(D.total_done / D.total * 100 + 0.5) or 0
-  txt(TF("已完成 %s / %s · %d%%", fmtnum(D.total_done), fmtnum(D.total), pct), X1, 38, 11, C.TEXT2, 2, FT.reg)
+  solid(0, 0, DW, 48, 0x1E1E2AF2, 0)
+  solid(0, 47.5, DW, 1, 0xFFFFFF20, 0)
+  txt("VI", 20, 12, 20, C.PINK, 0, FT.bold)
+  txt("JaviMap", 50, 15, 15, C.WHITE, 0, FT.bold)
 end
 
 local function draw_tabs()
-  solid(X0, 62, CW, 46, 0xFFFFFF0D, 15)
-  outline(X0, 62, CW, 46, 0xFFFFFF16, 15, 1.0)
   local n = #TABS
-  local pad = 6
-  local w = (CW - pad * 2) / n
-  local y, h = 67, 36
+  local x = 152
   local active_key = ui.tab
   if active_key == "search" then active_key = ui.search_back_tab or "home" end
+  local ru_m = LOC.is_ru()
+  local lbl_size = ru_m and 11.5 or (is_en() and 12 or 13.5)
   for i, tb in ipairs(TABS) do
-    local x = X0 + pad + (i - 1) * w
-    local active = (active_key == tb.key)
     local tb_key = tb.key
-    local hov = hot(x + 1, y, w - 2, h, function() open_tab(tb_key) end)
-    local c1, c2 = C.OCEAN, C.TEAL
-    if tb.key == "random" then c1, c2 = BCOL.random.c1, BCOL.random.c2
-    elseif tb.key == "egg" then c1, c2 = BCOL.egg.c1, BCOL.egg.c2
-    elseif tb.key == "collectible" then c1, c2 = BCOL.collectible.c1, BCOL.collectible.c2
-    elseif tb.key == "activity" then c1, c2 = BCOL.activity.c1, BCOL.activity.c2
-    elseif tb.key == "pick" then c1, c2 = C.PINK, C.ORANGE
-    elseif tb.key == "settings" then c1, c2 = C.VIOLET, C.MAGENTA
+    local label = truncate(T(tb.label), (ru_m and 16) or (is_en() and 14 or 8))
+    local lw = V.real_w(label, lbl_size, FT.bold)
+    local w = lw + 20
+    local hov = hot(x, 0, w, 48, function() open_tab(tb_key) end)
+    local active = (active_key == tb.key)
+    txt(label, x + w / 2, 16, lbl_size, active and C.PINK or (hov and C.WHITE or C.TEXT2), 1, FT.bold)
+    if active then solid(x + 6, 40, w - 12, 2, C.PINK, 0) end
+    x = x + w + 4
+  end
+  local lb_s = pl("lb") .. "/" .. pl("rb")
+  local x_s = pl("x")
+  local lb_w = V.hint_chip_w(lb_s)
+  local x_w = V.hint_chip_w(x_s)
+  local tab_hint_l = T("切换标签")
+  local search_hint_l = T("搜索")
+  local total_w = lb_w + 8 + V.real_w(tab_hint_l, 10.5, FT.reg) + 20 + x_w + 6 + V.real_w(search_hint_l, 10.5, FT.reg)
+  local show_switch = (x + total_w + 24 <= DW)
+  local lx
+  if show_switch then
+    lx = DW - 20 - total_w
+    solid(lx, 14, lb_w, 20, C.WHITE, 4)
+    txt(lb_s, lx + lb_w / 2, 18, 10, C.INK, 1, FT.bold)
+    txt(tab_hint_l, lx + lb_w + 8, 18, 10.5, C.TEXT2, 0, FT.reg)
+    local fx = lx + lb_w + 8 + V.real_w(tab_hint_l, 10.5, FT.reg) + 20
+    solid(fx, 14, x_w, 20, C.WHITE, 4)
+    txt(x_s, fx + x_w / 2, 18, 10, C.INK, 1, FT.bold)
+    txt(search_hint_l, fx + x_w + 6, 18, 10.5, C.TEXT2, 0, FT.reg)
+  else
+    local tw = x_w + 6 + V.real_w(search_hint_l, 10.5, FT.reg)
+    lx = DW - 20 - tw
+    if lx > x + 4 then
+      solid(lx, 14, x_w, 20, C.WHITE, 4)
+      txt(x_s, lx + x_w / 2, 18, 10, C.INK, 1, FT.bold)
+      txt(search_hint_l, lx + x_w + 6, 18, 10.5, C.TEXT2, 0, FT.reg)
     end
-    if active then
-      grad(x + 1, y, w - 2, h, al(c1, 0x55), al(c2, 0x1E), true, 11, 0)
-      outline(x + 1, y, w - 2, h, al(c1, 0xE0), 11, 1.4)
-      grad(x + 22, y + h - 4, w - 44, 2.6, c1, c2, true, 1.3, 0)
-    elseif hov then
-      solid(x + 1, y, w - 2, h, 0xFFFFFF1A, 11)
-    end
-    local gx = x + 13
-    grad(gx, y + 7, 22, 22, active and c1 or al(c1, 0x99), active and c2 or al(c2, 0x66), true, 7, 0)
-    txt(is_en() and (LOC.TAB_GLYPH_EN[tb.key] or "·") or tb.glyph, gx + 11, y + 11, 11.5, C.WHITE, 1, FT.bold)
-    txt(truncate(T(tb.label), 18), gx + 30, y + 10, is_en() and 12 or 13.5, active and C.CHAMP or C.TEXT2, 0, FT.bold)
   end
 end
 
-local function hint_chip_w(str)
-  return math.max(18, units(str) * 10.2 + 10)
+-- 底栏测宽用原生 vh.text_width 按绘制同字号测真实渲染宽度，避免长键名（如 WASD/方向键）溢出白键帽
+function V.real_w(str, size, font)
+  if not str or str == "" then return 0 end
+  if vh.text_width then
+    local ok, w = pcall(vh.text_width, str, FS(size), font)
+    if not ok then ok, w = pcall(vh.text_width, str, FS(size)) end
+    if ok and type(w) == "number" and w > 0 then
+      return w * V.sw / V.k
+    end
+  end
+  return units(str) * size
 end
 
-local function hint_width(h)
+function V.hint_chip_w(str)
+  return math.max(20, math.ceil(V.real_w(str, 10, FT.bold)) + 14)
+end
+
+local GAP_IN, GAP_ITEM = 8, 16  -- 键帽内文字后间距 8 / 相邻提示项间距 16（合并为一行 local 省名额）
+
+function V.hint_width(h)
   local w = 0
-  if h.p then w = w + hint_chip_w(h.p) + 4 end
-  if h.k then w = w + hint_chip_w(h.k) + 4 end
-  w = w + units(h.l) * 10.8
+  if h.p then w = w + V.hint_chip_w(h.p) + GAP_IN end
+  if h.k then w = w + V.hint_chip_w(h.k) + GAP_IN end
+  w = w + math.ceil(V.real_w(h.l, 11, FT.reg))
   return w
 end
 
 local function draw_chip(x, str, is_pad, y)
-  local w = hint_chip_w(str)
-  if is_pad then
-    grad(x, y, w, 20, al(C.PINK, 0x3C), al(C.ORANGE, 0x22), true, 6, 0)
-    outline(x, y, w, 20, al(C.PINK, 0x78), 6, 1.0)
-  else
-    solid(x, y, w, 20, 0xFFFFFF1C, 6)
-    outline(x, y, w, 20, 0xFFFFFF30, 6, 1.0)
-  end
-  txt(str, x + w / 2, y + 4, 10.2, is_pad and C.WHITE or C.TEXT, 1, FT.bold)
+  local w = V.hint_chip_w(str)
+  solid(x, y, w, 20, C.WHITE, 4)
+  txt(str, x + w / 2, y + 4, 10, C.INK, 1, FT.bold)
   return x + w
 end
 
@@ -3719,11 +4194,11 @@ local function footer_hints()
     local active = cur and S.active == cur.id
     local main_hint
     if ui.pick_focus == 0 then
-      main_hint = { p = A, k = "回车", l = (ui.pick_head == 2) and "抽一个" or "确认" }
+      main_hint = { p = A, k = "回车", l = "抽一个" }
     elseif cur then
       main_hint = { p = A, k = "回车", l = active and "取消目的地" or "设为目的地" }
     else
-      main_hint = { p = A, k = "回车", l = "确认" }
+      main_hint = { p = A, k = "回车", l = "切换" }
     end
     return {
       { p = DP, k = "WASD/方向键", l = "选择" },
@@ -3748,21 +4223,24 @@ local function footer_hints()
 end
 
 local function draw_footer()
-  solid(X0, 686, CW, 1, 0xFFFFFF1A)
+  solid(0, DH - 38, DW, 38, 0x1E1E2AF4, 0)
+  solid(0, DH - 38, DW, 1, 0xFFFFFF1C, 0)
   local hints = footer_hints()
   for _, h in ipairs(hints) do
     if h.p then h.p = T(h.p) end
     if h.k then h.k = T(h.k) end
     if h.l then h.l = T(h.l) end
   end
-  local right = TF("左键 点选 · 右键 返回 · PgUp / %s 开关", chord_text())
-  local reserve = units(right) * 10.5 + 18
+  local bw = V.hint_chip_w(pl("b"))
+  local right_lbl = T("返回")
+  local right_w = math.ceil(V.real_w(right_lbl, 11, FT.reg)) + 8 + bw
+  local margin_x = 24
   local function total(list)
     local w = 0
-    for i, h in ipairs(list) do w = w + hint_width(h) + (i > 1 and 13 or 0) end
+    for i, h in ipairs(list) do w = w + V.hint_width(h) + (i > 1 and GAP_ITEM or 0) end
     return w
   end
-  local avail = (X1 - X0) - reserve
+  local avail = DW - margin_x * 2 - right_w - GAP_ITEM * 2 - bw
   while #hints > 0 and total(hints) > avail do
     local dropped = false
     for i = #hints, 1, -1 do
@@ -3770,80 +4248,67 @@ local function draw_footer()
     end
     if not dropped then break end
   end
-  local x, y = X0, 696
-  for i, h in ipairs(hints) do
-    if i > 1 then x = x + 13 end
-    if h.p then x = draw_chip(x, h.p, true, y) + 4 end
-    if h.k then x = draw_chip(x, h.k, false, y) + 4 end
-    txt(h.l, x, y + 4, 10.8, C.TEXT2, 0, FT.reg)
-    x = x + units(h.l) * 10.8
+  while #hints > 0 and total(hints) > avail do
+    table.remove(hints)
   end
-  txt(right, X1, y + 4, 10.5, C.TEXT3, 2, FT.reg)
+  local x, y = margin_x, DH - 29
+  for i, h in ipairs(hints) do
+    if i > 1 then x = x + GAP_ITEM end
+    if h.p then x = draw_chip(x, h.p, true, y) + GAP_IN end
+    if h.k then x = draw_chip(x, h.k, false, y) + GAP_IN end
+    txt(h.l, x, y + 4, 11, C.TEXT, 0, FT.reg)
+    x = x + math.ceil(V.real_w(h.l, 11, FT.reg))
+  end
+  -- 右侧「开关 PgUp / ...」提示（若与左侧不挤则保留展示在最右「返回」左侧），避免被裁切重叠先安全省略
+  txt(right_lbl, DW - margin_x - bw - 8, y + 4, 11, C.TEXT, 2, FT.reg)
+  draw_chip(DW - margin_x - bw, pl("b"), true, y)
 end
 
 local function draw_home()
-  txt(T("探索莱昂尼达"), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  txt(TF("共 %s 个点位的内容索引：查位置、看说明、一键设为游戏目的地。", fmtnum(#D.tasks)), X0, 148, 12, C.TEXT2, 0, FT.reg)
-  local cw2, ch, gx, gy = 553, 172, 18, 16
-  local x0, y0 = X0, 174
+  local cur = current_task()
+  txt(cur and TF("当前目的地：%s", truncate(LOC.L_tname(cur), (LOC.is_ru() and 46) or (is_en() and 34 or 18))) or T("尚未设置目的地"),
+      X0, 64, 13, C.TEXT2, 0, FT.reg)
+  local pct_all = D.total > 0 and math.floor(D.total_done / D.total * 100 + 0.5) or 0
+  txt(TF("已完成 %s / %s · %d%%", fmtnum(D.total_done), fmtnum(D.total), pct_all), X1, 64, 13, C.TEXT2, 2, FT.reg)
+
+  local cw2, ch, gx, gy = 556, 226, 20, 18
+  local x0, y0 = X0, 98
   for i, b in ipairs(D.buckets) do
     local ri = math.floor((i - 1) / 2)
     local ci = (i - 1) % 2
     local x, y = x0 + ci * (cw2 + gx), y0 + ri * (ch + gy)
     local bc = BCOL[b.slug] or {}
-    local c1, c2 = bc.c1 or C.PINK, bc.c2 or C.ORANGE
     local focused = (ui.card == i)
     local hov = hot(x, y, cw2, ch, function() ui.card = i; confirm_action() end)
-    if hov and not focused then solid(x, y, cw2, ch, 0xFFFFFF12, 18) end
     if focused then
-      grad(x, y, cw2, ch, al(c1, 0x5E), al(c2, 0x18), true, 18, 0)
-      outline(x, y, cw2, ch, al(C.PINK, 0xF0), 18, 2.2)
-      solid(x + 1, y + 18, 4, ch - 36, C.PINK, 2)
+      V.silver(x, y, cw2, ch)
+      solid(x, y, 4, ch, C.PINK, 0)
     else
-      grad(x, y, cw2, ch, al(c1, 0x2A), al(c2, 0x0E), true, 18, 0)
-      outline(x, y, cw2, ch, 0xFFFFFF20, 18, 1.2)
+      V.panel(x, y, cw2, ch, 3)
+      if hov then outline(x + 0.5, y + 0.5, cw2 - 1, ch - 1, 0xFFFFFF44, 3, 1.2) end
     end
-    grad(x + 24, y + 22, 48, 48, c1, c2, true, 13, 0)
-    txt(is_en() and ({ "R", "E", "C", "A" })[i] or (bc.glyph or "·"), x + 48, y + 32, 20, C.WHITE, 1, FT.bold)
-    txt(LOC.L_bname(b), x + 86, y + 20, 20, C.CHAMP, 0, FT.bold)
-    txt(truncate(T(bc.sub or ""), 44), x + 86, y + 50, 11.5, C.TEXT2, 0, FT.reg)
+    local t_main = focused and C.INK or C.WHITE
+    local t_sub = focused and C.INK2 or C.TEXT2
+    txt(LOC.L_bname(b), x + 26, y + 24, 22, t_main, 0, FT.bold)
+    txt(truncate(T(bc.sub or ""), (LOC.is_ru() and 60) or (is_en() and 48 or 28)), x + 26, y + 60, 12.5, t_sub, 0, FT.reg)
     local total = D.btotal[b.slug] or 0
     local done = D.bdone[b.slug] or 0
     local cnt = fmtnum(total)
-    txt(cnt, x + 24, y + 86, 36, C.WHITE, 0, FT.num)
-    txt(D.model_reader and b.slug == "collectible" and (is_en() and "items" or "项") or T("个点位"), x + 30 + #cnt * 20, y + 102, 12, C.TEXT2, 0, FT.reg)
-    txt(TF("已完成 %s / %s", fmtnum(done), fmtnum(total)), x + cw2 - 26, y + 26, 12, C.GREEN, 2, FT.reg)
-    txt("›", x + cw2 - 30, y + 92, 24, al(C.CHAMP, 0xCC), 2, FT.bold)
+    txt(cnt, x + 26, y + 100, 44, t_main, 0, FT.num)
+    local unit_lbl = LOC.is_ru() and LOC.plural_ru(total) or T("个点位")
+    txt(unit_lbl, x + 38 + V.real_w(cnt, 44, FT.num), y + 126, 13, t_sub, 0, FT.reg)
+    txt(TF("已完成 %s / %s", fmtnum(done), fmtnum(total)), x + 26, y + 168, 13, t_sub, 0, FT.bold)
+    if focused then
+      solid(x + cw2 - 112, y + 162, 86, 28, C.INK, 3)
+      txt(T("进入") .. " ›", x + cw2 - 69, y + 169, 12, C.WHITE, 1, FT.bold)
+    else
+      txt("›", x + cw2 - 26, y + 154, 30, C.TEXT2, 2, FT.reg)
+    end
     local ratio = total > 0 and done / total or 0
-    solid(x + 24, y + ch - 22, cw2 - 48, 5, 0xFFFFFF26, 2.5)
-    if ratio > 0 then grad(x + 24, y + ch - 22, math.max(3, (cw2 - 48) * ratio), 5, c1, c2, true, 2.5, 0) end
-  end
-
-  local dy, dx, dw, dh = 552, X0, CW, 120
-  grad(dx, dy, dw, dh, 0x201342E6, 0x140F26E6, true, 18, 0)
-  outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
-  grad(dx + 1, dy + 16, 4, dh - 32, C.PINK, C.ORANGE, true, 2, 0)
-  local t = current_task()
-  if t then
-    local hov_d = hot(dx, dy, dw, dh, function()
-      local gg = D.groups[t.gi]
-      if gg then open_group(gg.slug, "home", t.id) end
-    end)
-    if hov_d then outline(dx, dy, dw, dh, al(C.PINK, 0xAA), 18, 1.6) end
-    local g = D.groups[t.gi]
-    local b = D.buckets[D.bindex[g.bucket] or 0] or {}
-    txt(T("当前目的地"), dx + 28, dy + 16, 11.5, C.PINKS, 0, FT.bold)
-    txt(LOC.L_tname(t), dx + 28, dy + 38, 17, C.CHAMP, 0, FT.bold)
-    local subline = LOC.L_bname(b)
-    if LOC.L_gname(g) ~= "" and LOC.L_gname(g) ~= LOC.L_bname(b) then subline = subline .. " · " .. LOC.L_gname(g) end
-    if LOC.L_area(t) ~= "" then subline = subline .. " · " .. LOC.L_area(t) end
-    txt(truncate(subline, 72), dx + 28, dy + 68, 11.5, C.TEXT2, 0, FT.reg)
-    txt(T("附近：") .. nearest_str(t), dx + 28, dy + 90, 11.5, C.TEAL, 0, FT.reg)
-    txt(T("已同步到地图"), dx + dw - 26, dy + 18, 11.5, C.GREEN, 2, FT.reg)
-    txt(TF("在列表中对该条目再按一次 %s 可取消", pl("a")), dx + dw - 26, dy + 90, 11, C.TEXT3, 2, FT.reg)
-  else
-    txt(T("尚未设置目的地"), dx + 28, dy + 28, 14, C.TEXT2, 0, FT.bold)
-    txt(TF("从顶部标签进入大类，选中条目后短按 %s 即可在游戏地图上设置导航点。", pl("a")), dx + 28, dy + 64, 12, C.TEXT3, 0, FT.reg)
+    solid(x + 26, y + ch - 18, cw2 - 52, 2, focused and 0x14141A22 or 0xFFFFFF1C, 0)
+    if ratio > 0 then
+      solid(x + 26, y + ch - 18, math.max(4, (cw2 - 52) * ratio), 2, C.PINK, 0)
+    end
   end
 end
 
@@ -3853,7 +4318,7 @@ local function draw_bucket()
   local gs = D.bucket_groups[slug] or {}
   local n = #gs
   if n == 0 then return end
-  local ROWS = 10
+  local ROWS = V.BUCKET_ROWS
   if ui.bucket_focus < 1 then ui.bucket_focus = 1 end
   if ui.bucket_focus > n then ui.bucket_focus = n end
   if ui.bucket_focus < ui.bucket_scroll then ui.bucket_scroll = ui.bucket_focus end
@@ -3862,19 +4327,14 @@ local function draw_bucket()
   local maxs = math.max(1, n - ROWS + 1)
   if ui.bucket_scroll > maxs then ui.bucket_scroll = maxs end
 
-  local bc = BCOL[slug] or {}
-  local c1, c2 = bc.c1 or C.PINK, bc.c2 or C.ORANGE
-  txt(LOC.L_bname(b), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  local summary = TF("共 %s 个点位 · %d 类 · 已完成 %s", fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug]))
-  if D.model_reader and slug == "collectible" then
-    summary = (is_en() and "%s items · %d groups · %s done" or "%s 项 · %d 类 · 已完成 %s"):format(
-      fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug]))
-  end
-  txt(summary, X0, 148, 11.5, C.TEXT2, 0, FT.reg)
-  txt(TF("上下选择分类 · %s 进入列表 · %s 返回", pl("a"), pl("b")), X1, 122, 11, C.TEXT3, 2, FT.reg)
+  local bt_name = LOC.L_bname(b)
+  txt(bt_name, X0, 62, 20, C.WHITE, 0, FT.bold)
+  txt(TF("%s 点位 · %d 类 · 已完成 %s", fmtnum(D.btotal[slug]), n, fmtnum(D.bdone[slug])), X0 + V.real_w(bt_name, 20, FT.bold) + 14, 68, 12, C.TEXT3, 0, FT.reg)
+  txt(TF("%s 进入列表", pl("a")), X1, 66, 11.5, C.PINK, 2, FT.bold)
 
-  local x, y0, w, h, step = X0, 174, 470, 45, 49
-  vh.draw.clip(P(x), Q(y0), DX(w), DY(ROWS * step))
+  local x, y0, w, step = X0, V.BUCKET_Y0, V.BUCKET_LEFT_W, V.BUCKET_STEP
+  solid(x, y0 - 4, w, 1, 0xFFFFFF2A, 0)
+  vh.draw.clip(P(x - 4), Q(y0 - 4), DX(w + 8), DY(ROWS * step + 8))
   for r = 1, ROWS do
     local idx = ui.bucket_scroll + r - 1
     local gslug = gs[idx]
@@ -3883,176 +4343,149 @@ local function draw_bucket()
     local g = D.groups[gi]
     local yy = y0 + (r - 1) * step
     local focused = (idx == ui.bucket_focus)
-    local hov = hot(x, yy, w, h, function() ui.bucket_focus = idx; confirm_action() end)
-    if focused then
-      grad(x, yy, w, h, al(C.PINK, 0x4C), 0x8A3DC116, true, 11, 0)
-      outline(x, yy, w, h, al(C.PINK, 0xD8), 11, 1.6)
-      solid(x + 1, yy + 10, 3.5, h - 20, C.PINK, 2)
+    local hov = hot(x, yy, w, step - 2, function() ui.bucket_focus = idx; confirm_action() end)
+    V.row(x, yy, w, step - 2, focused, true, hov)
+    local t_main = focused and C.INK or C.TEXT
+    local t_sub = focused and C.INK2 or C.TEXT3
+    local total = D.gtotal[gi] or 0
+    local done = D.gdone[gi] or 0
+    local cnt_s = TF("%s / %s", fmtnum(done), fmtnum(total))
+    local avail_g = w - 28 - V.real_w(cnt_s, 11.5, FT.num) - 12
+    local g_label_s = LOC.L_gname(g)
+    if is_en() then
+      g_label_s = truncate(g_label_s, LOC.is_ru() and 40 or 24)
     else
-      if hov then solid(x, yy, w, h, 0xFFFFFF1C, 11) else solid(x, yy, w, h, 0xFFFFFF10, 11) end
+      g_label_s = truncate(g_label_s, 14)
     end
-    txt(truncate(LOC.L_gname(g), 30), x + 18, yy + 6, 13.5, focused and C.CHAMP or C.TEXT, 0, FT.bold)
-    local total, done = D.display_group_stats(gi)
-    if D.category_totals and D.count_mismatch and gslug == "gold-doubloon" and
-        D.count_mismatch(D.category_totals:get(gslug), done) then
-      txt("!", x + w - (D.group_complete(gi) and 165 or 145), yy + 8, 15, C.ORANGE, 0, FT.bold)
+    g_label_s = V.trunc_px(g_label_s, 13.5, focused and FT.bold or FT.reg, avail_g)
+    txt(g_label_s, x + 14, yy + 10, 13.5, t_main, 0, focused and FT.bold or FT.reg)
+    if D.category_totals and D.count_mismatch and g.slug == "gold-doubloon" and
+        D.count_mismatch(D.category_totals:get(g.slug), done) then
+      txt("!", x + w - 22 - V.real_w(cnt_s, 11.5, FT.num), yy + 10, 13, C.ORANGE, 2, FT.bold)
     end
-    local caption = TF("共 %s 个点位", fmtnum(total))
-    if g.models then
-      caption = tostring(total) .. (is_en() and " models" or " 种型号")
-    end
-    txt(caption, x + 18, yy + 25, 10.5, C.TEXT2, 0, FT.reg)
-    local ratio = total > 0 and done / total or 0
-    local complete = D.group_complete(gi)
-    local bar_x = x + w - (complete and 154 or 134)
-    solid(bar_x, yy + 13, 116, 5, 0xFFFFFF26, 2.5)
-    if ratio > 0 then grad(bar_x, yy + 13, math.max(3, 116 * ratio), 5, C.PINK, C.ORANGE, true, 2.5, 0) end
-    if complete then txt("✓", x + w - 18, yy + 7, 15, C.GREEN, 2, FT.bold) end
-    txt(TF("已完成 %s", fmtnum(done)), x + w - 18, yy + 25, 10.5, C.GREEN, 2, FT.reg)
+    txt(TF("%s / %s", fmtnum(done), fmtnum(total)), x + w - 14, yy + 11, 11.5, t_sub, 2, FT.num)
   end
   vh.draw.clip()
-  txt(TF("第 %d / %d 类", ui.bucket_focus, n), x, 670, 11, C.TEXT3, 0, FT.reg)
+  txt(TF("第 %d / %d 类", ui.bucket_focus, n), x + 4, 620, 10.5, C.TEXT3, 0, FT.reg)
 
-  local dx, dy, dw, dh = 514, 174, 638, 498
-  solid(dx, dy, dw, dh, C.CARD_DARK, 18)
-  outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
-  grad(dx + 26, dy + 18, 36, 4, c1, c2, true, 2, 0)
+  local dx, dy, dw, dh = 416, 104, 740, 522
+  V.panel(dx, dy, dw, dh, 3)
   local gslug = gs[ui.bucket_focus]
   if gslug then
     local gi = D.gindex[gslug]
     local g = D.groups[gi]
-    txt(LOC.L_gname(g), dx + 26, dy + 32, 18, C.CHAMP, 0, FT.bold)
-    local total, done = D.display_group_stats(gi)
-    if g.models then
-      local summary = D.weapon_summary or {found=0,known=0}
-      local fmt = is_en() and "%d/%d discovered   ·   %d checked by game" or "已发现 %d/%d   ·   已读取 %d"
-      txt(fmt:format(summary.found,g.total,summary.known), dx+26,dy+66,14,C.GREEN,0,FT.bold)
-      draw_para(is_en() and "Choose Done to see the weapons discovered in this save. See Weapon Variants for special editions." or
-        "选择已完成查看当前存档已发现的武器。独特武器单独统计。", dx+26,dy+108,dw-52,nil,13,C.TEXT2,FT.reg,20)
-      return
-    end
+    txt(LOC.L_bname(b) .. " · " .. T("类说明"), dx + 26, dy + 20, 11.5, C.PINK, 0, FT.bold)
+    txt(LOC.L_gname(g), dx + 26, dy + 40, 21, C.WHITE, 0, FT.bold)
+    local total = D.gtotal[gi] or 0
+    local done = D.gdone[gi] or 0
     local pct = total > 0 and math.floor(done / total * 100 + 0.5) or 0
-    txt(TF("共 %s 个点位 · 已完成 %s（%d%%）", fmtnum(total), fmtnum(done), pct), dx + 26, dy + 62, 11.5, C.TEXT2, 0, FT.reg)
-    local game_total = D.category_totals and D.category_totals:get(gslug)
-    if game_total then
-      local label = is_en() and "Game category" or "游戏分类"
-      txt(string.format("%s  %d/%d", label, game_total.found, game_total.total),
-        dx + 26, dy + 80, 11.5, C.GREEN, 0, FT.reg)
-    end
+    txt(TF("共 %s 个点位 · 已完成 %s（%d%%）", fmtnum(total), fmtnum(done), pct), dx + 26, dy + 72, 12.5, C.TEXT2, 0, FT.reg)
     local areas = D.top_areas[gi] or {}
     local disp_areas = areas
-    if is_en() and D.area_en_of then
+    if LOC.is_ru() and D.areas_ru then
       disp_areas = {}
-      local n = 0
-      for _, a in ipairs(areas) do local ea = D.area_en_of[a] or (not LOC.has_cjk(a) and a or ""); if ea ~= "" then n = n + 1; disp_areas[n] = ea end end
+      local n2 = 0
+      for _, a in ipairs(areas) do local ra = D.areas_ru[a] or a; if ra ~= "" then n2 = n2 + 1; disp_areas[n2] = ra end end
+    elseif is_en() and D.area_en_of then
+      disp_areas = {}
+      local n2 = 0
+      for _, a in ipairs(areas) do local ea = D.area_en_of[a] or (not LOC.has_cjk(a) and a or ""); if ea ~= "" then n2 = n2 + 1; disp_areas[n2] = ea end end
     end
     local area_txt = #disp_areas > 0 and (T("主要分布：") .. table.concat(disp_areas, is_en() and ", " or "、")) or T("分布：全图各地")
-    local y = dy + (game_total and 102 or 86)
-    y = draw_para(area_txt, dx + 26, y, dw - 52, nil, 11.5, C.TEAL, FT.reg, 17) + 8
-    solid(dx + 26, y, dw - 52, 1, 0xFFFFFF22)
-    y = y + 14
+    local y = dy + 96
+    y = draw_para(area_txt, dx + 26, y, dw - 52, nil, 12, C.TEXT2, FT.reg, 18) + 10
+    solid(dx + 26, y, dw - 52, 1, 0xFFFFFF1C)
+    y = y + 16
     local guide = D.guides[gslug] or {}
-    local max_y = dy + dh - 44
-    y = draw_section(T("类说明"), (LOC.gfield(guide, "intro") ~= "") and LOC.gfield(guide, "intro") or generic_group_intro(gi), dx + 26, y, dw - 52, max_y, C.PINK)
-    y = draw_section(T("触发方式"), (LOC.gfield(guide, "how") ~= "") and LOC.gfield(guide, "how") or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。"), dx + 26, y, dw - 52, max_y, C.ORANGE)
+    local max_y = dy + dh - 58
+    y = draw_section(T("类说明"), (LOC.gfield(guide, "intro") ~= "") and LOC.gfield(guide, "intro") or generic_group_intro(gi), dx + 26, y, dw - 52, max_y, C.TEXT2)
+    y = draw_section(T("触发方式"), (LOC.gfield(guide, "how") ~= "") and LOC.gfield(guide, "how") or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。"), dx + 26, y, dw - 52, max_y, C.TEXT2)
     local gtip = LOC.gfield(guide, "tip")
     if gtip ~= "" then
-      y = draw_section(T("提示"), gtip, dx + 26, y, dw - 52, max_y, C.TEAL)
+      y = draw_section(T("提示"), gtip, dx + 26, y, dw - 52, max_y, C.TEXT2)
     end
-    if y + 18 < max_y then
-      txt(TF("按 %s 或回车进入本类列表，逐条查看并设为目的地。", pl("a")), dx + 26, max_y + 12, 11, C.TEXT3, 0, FT.reg)
-    end
+    txt(TF("按 %s 或回车进入本类列表，逐条查看并设为目的地。", pl("a")), dx + 26, dy + dh - 38, 11.5, C.TEXT3, 0, FT.reg)
   end
 end
 
 local function draw_search_bar()
-  local bx, by, bw, bh = X0, 110, 560, 40
+  local bx, by, bw, bh = 38, V.LEFT_BOX_Y + 10, V.LEFT_W - 28, 36
   local active = ui.search_active
   local hov_box = hot(bx, by, bw, bh, function()
     ui.search_active = true
     ui.search_sel = ui.search_sel or 1
   end)
-  if hov_box and not active then outline(bx, by, bw, bh, al(C.PINK, 0x88), 13, 1.4) end
+  solid(bx, by, bw, bh, 0x15151CF0, 3)
+  outline(bx + 0.5, by + 0.5, bw - 1, bh - 1, active and C.PINK or (hov_box and 0xFFFFFF50 or 0xFFFFFF2E), 3, active and 1.5 or 1)
   local q = search_text()
   local comp = ui.search_comp or ""
   local cands = ui.search_cands or {}
-  if active then
-    grad(bx, by, bw, bh, al(C.PINK, 0x42), 0x8A3DC118, true, 13, 0)
-    outline(bx, by, bw, bh, al(C.PINK, 0xE8), 13, 1.8)
-  else
-    solid(bx, by, bw, bh, 0xFFFFFF10, 13)
-    outline(bx, by, bw, bh, 0xFFFFFF26, 13, 1.2)
-  end
-  grad(bx + 8, by + 7, 26, 26, al(C.PINK, 0xCC), al(C.ORANGE, 0xCC), true, 8, 0)
-  txt(T("搜"), bx + 21, by + 12, 11.5, C.WHITE, 1, FT.bold)
-  local qx = bx + 44
-  local shown = truncate(q, 29)
+  local qx = bx + 14
+  local shown = truncate(q, 24)
   if q == "" then
     local placeholder
     if ui.kb then
-      placeholder = T("用手柄键盘打拼音选字，或直接输入英文 / 数字")
+      placeholder = T("用手柄键盘打拼音选字，或输入英文 / 数字")
+    elseif LOC.is_ru() then
+      placeholder = active and T("Type English name or keywords") or T("Press F / to search · Ctrl+V")
     else
-      placeholder = is_en() and (active and "Type English name or keywords" or "Press F or / to search · English / Ctrl+V") or (active and T("打拼音选字，或首字母 / 英文 / Ctrl+V 粘贴") or T("按 F 或 / 搜索 · 支持拼音选字与粘贴中文"))
+      placeholder = is_en() and (active and "Type English name or keywords" or "Press F / to search · Ctrl+V") or (active and T("打拼音选字，或首字母 / Ctrl+V 粘贴") or T("按 F 或 / 搜索 · 支持拼音与粘贴"))
     end
-    txt(placeholder, qx, by + 11, 13, C.TEXT3, 0, FT.reg)
+    txt(truncate(placeholder, 42), qx, by + 11, 12.5, C.TEXT3, 0, FT.reg)
   else
-    txt(shown, qx, by + 8, 15, C.CHAMP, 0, FT.bold)
+    txt(shown, qx, by + 10, 14, C.WHITE, 0, FT.bold)
   end
   if active then
     local ok, now = pcall(vh.ticks)
     if not ok or type(now) ~= "number" then now = 0 end
     if math.floor(now / 450) % 2 == 0 then
-      local cx = qx + units(shown) * 15 + 2
+      local cx = qx + units(shown) * 14 + 2
       if cx > bx + bw - 12 then cx = bx + bw - 12 end
-      solid(cx, by + 9, 2, 22, C.CHAMP, 1)
+      solid(cx, by + 9, 2, 20, C.PINK, 0)
     end
   end
-  local rx = bx + bw + 18
+  local rx = V.DETAIL_X
   local has_cands = active and comp ~= "" and #cands > 0
+  local ru_m = LOC.is_ru()
   if active then
-    txt(is_en() and "Typing · live results" or T("正在输入 · 实时筛选"), rx, 111, 12, C.PINKS, 0, FT.bold)
-    if ui.kb then
-      txt(T("A 输入 · X 退格 · Y 清空 · B 完成"), rx, 130, 10.5, C.TEXT3, 0, FT.reg)
-    elseif has_cands then
-      txt(is_en() and "Enter finish · Esc cancel · Ctrl+V paste" or T("←→ 换候选 · 1-5 / 空格上屏 · 回车完成输入 · Esc 取消"), rx, 130, 10.5, C.TEXT3, 0, FT.reg)
-    else
-      txt(is_en() and "Ctrl+V paste · Enter done · Esc cancel" or T("Ctrl+V 粘贴中文 · 回车完成输入 · Esc 取消"), rx, 130, 10.5, C.TEXT3, 0, FT.reg)
-    end
+    local head_t = (is_en() and not ru_m) and "Typing · live results" or T("正在输入 · 实时筛选")
+    local tip2
+    if ui.kb then tip2 = T("A 输入 · X 退格 · Y 清空 · B 完成")
+    elseif has_cands then tip2 = T("←→ 换候选 · 1-5 上屏 · 回车完成")
+    elseif is_en() and not ru_m then tip2 = "Ctrl+V paste · Enter done · Esc cancel"
+    else tip2 = T("Ctrl+V 粘贴中文 · 回车完成 · Esc 取消") end
+    local max_t2 = math.floor((X1 - rx - 120) / 10.5)
+    txt(truncate(head_t, math.max(14, math.floor((X1 - rx - 40) / 6.5))), rx, 62, 12, C.PINK, 0, FT.bold)
+    txt(truncate(tip2, math.max(20, max_t2)), rx, 82, 10.5, C.TEXT3, 0, FT.reg)
   else
-    txt(is_en() and ("Press F / " .. pl("x") .. " to edit query") or ("按 F 或手柄 " .. pl("x") .. " 修改关键词"), rx, 111, 12, C.PINKS, 0, FT.bold)
-    txt(is_en() and "English name / keyword / Ctrl+V paste" or T("支持拼音选字 / Ctrl+V 粘贴中文 / 首字母 / 英文名"), rx, 130, 10.5, C.TEXT3, 0, FT.reg)
+    txt(T("按 F 或手柄 ") .. pl("x") .. T(" 修改关键词"), rx, 60, 12, C.PINK, 0, FT.bold)
   end
   if q ~= "" then
     local n = #ui.search_items
-    local status
-    if n == 0 then status = T("没有匹配结果")
-    else status = TF("找到 %d 条", n) .. (ui.search_trunc and T("（只显示前 200 条，继续输入可缩小范围）") or "") end
-    txt(status, rx, 149, 10.5, C.TEXT3, 0, FT.reg)
+    local status = (n == 0) and T("没有匹配结果") or TF("找到 %d 条", n)
+    txt(status, X1, 82, 10.5, C.TEXT3, 2, FT.reg)
   end
-  -- 候选条：搜索框正下方，最多 5 个，数字序号对应数字键（虚拟键盘打开时候选画在键盘上方，这里不画）
   if active and comp ~= "" and not ui.kb then
-    local cy = by + bh + 6
+    local cy = by + bh + 4
     if #cands > 0 then
       local cx = bx
       for i, c in ipairs(cands) do
-        local label = ime_short(c.text, 5)
-        local w = 30 + units(label) * 12.5
+        local label = ime_short(c.text, 4)
+        local w = 26 + units(label) * 11.5
+        if cx + w > bx + bw then break end
         local on = (i == (ui.search_sel or 1))
-        local hov = hot(cx, cy, w, 30, function() ui.search_sel = i; ime_commit(i) end)
-        if hov and not on then outline(cx, cy, w, 30, al(C.PINK, 0xAA), 9, 1.4) end
+        local hov = hot(cx, cy, w, 26, function() ui.search_sel = i; ime_commit(i) end)
         if on then
-          grad(cx, cy, w, 30, C.PINK, C.ORANGE, true, 9, 0)
+          V.silver(cx, cy, w, 26)
         else
-          solid(cx, cy, w, 30, 0xFFFFFF16, 9)
-          outline(cx, cy, w, 30, 0xFFFFFF26, 9, 1.0)
+          solid(cx, cy, w, 26, hov and 0xFFFFFF1E or 0xFFFFFF10, 3)
+          outline(cx + 0.5, cy + 0.5, w - 1, 25, 0xFFFFFF26, 3, 1)
         end
-        txt(tostring(i), cx + 10, cy + 8, 11.5, on and C.WHITE or C.TEXT3, 0, FT.bold)
-        txt(label, cx + 22, cy + 6, 12.5, on and C.WHITE or C.CHAMP, 0, FT.bold)
+        txt(tostring(i) .. " " .. label, cx + w / 2, cy + 6, 11.5, on and C.INK or C.TEXT, 1, FT.bold)
         cx = cx + w + 5
-        if cx > bx + bw then break end
       end
     else
-      txt(T("没有对应候选，回车按拼音/首字母搜索"), bx + 2, cy + 8, 11.5, C.TEXT3, 0, FT.reg)
+      txt(T("没有对应候选，回车按拼音搜索"), bx + 2, cy + 6, 11, C.TEXT3, 0, FT.reg)
     end
   end
 end
@@ -4135,179 +4568,185 @@ end
 
 -- 虚拟键盘本体：画在右侧详情卡的位置。上方候选区固定一行（中文模式打拼音时出候选），下面 5 行按键
 function KB.draw(x, y, w, h)
-  solid(x, y, w, h, C.CARD_DARK, 18)
-  outline(x, y, w, h, al(C.PINK, 0xB0), 18, 1.4)
-  grad(x + 26, y + 16, 36, 4, C.PINK, C.ORANGE, true, 2, 0)
-  txt(T("手柄键盘"), x + 26, y + 28, 15, C.CHAMP, 0, FT.bold)
+  KB.sync_layout()
+  V.panel(x, y, w, h, 3)
+  outline(x + 0.5, y + 0.5, w - 1, h - 1, al(C.PINK, 0x88), 3, 1.2)
+  txt(T("手柄键盘"), x + 24, y + 18, 15, C.WHITE, 0, FT.bold)
 
   local comp = ui.search_comp or ""
   local cands = ui.search_cands or {}
-  local cy = y + 56
+  local cy = y + 46
   if is_en() then
-    txt(T("直接输入英文或数字，A 上屏"), x + 26, cy + 10, 11.5, C.TEXT3, 0, FT.reg)
+    local kb_tip = LOC.is_ru() and "Вводите русские буквы или цифры, A — ввод" or T("直接输入英文或数字，A 上屏")
+    txt(kb_tip, x + 24, cy + 8, 11.5, C.TEXT3, 0, FT.reg)
   elseif comp == "" then
-    txt(T("输入拼音，这里出候选字：上键进候选行，A 上屏"), x + 26, cy + 10, 11.5, C.TEXT3, 0, FT.reg)
+    txt(T("输入拼音，这里出候选字：上键进候选行，A 上屏"), x + 24, cy + 8, 11.5, C.TEXT3, 0, FT.reg)
   elseif #cands == 0 then
-    txt(T("没有对应候选 · A 直接按拼音搜索"), x + 26, cy + 10, 11.5, C.ORANGE, 0, FT.reg)
+    txt(T("没有对应候选 · A 直接按拼音搜索"), x + 24, cy + 8, 11.5, C.PINK, 0, FT.reg)
   else
     local n = #cands
-    local gap = 6
-    local cwd = math.floor((w - 52 - (n - 1) * gap) / n)
-    local cx = x + 26
+    local gap = 8
+    local cwd = math.floor((w - 48 - (n - 1) * gap) / n)
+    local cx = x + 24
     for i, c in ipairs(cands) do
       local on = KB.in_cand and (i == (ui.search_sel or 1))
       local idx = i
-      local hov = hot(cx, cy, cwd, 36, function() ui.search_sel = idx; KB.commit() end)
+      local hov = hot(cx, cy, cwd, 32, function() ui.search_sel = idx; KB.commit() end)
       if on then
-        grad(cx, cy, cwd, 36, C.PINK, C.ORANGE, true, 9, 0)
+        V.silver(cx, cy, cwd, 32)
       else
-        solid(cx, cy, cwd, 36, 0xFFFFFF16, 9)
-        outline(cx, cy, cwd, 36, hov and al(C.PINK, 0xAA) or 0xFFFFFF26, 9, 1.0)
+        solid(cx, cy, cwd, 32, hov and 0xFFFFFF1A or 0xFFFFFF0E, 3)
+        outline(cx + 0.5, cy + 0.5, cwd - 1, 31, 0xFFFFFF2A, 3, 1)
       end
-      txt(ime_short(c.text, 5), cx + cwd / 2, cy + 8, 13, on and C.WHITE or C.CHAMP, 1, FT.bold)
+      txt(ime_short(c.text, 5), cx + cwd / 2, cy + 7, 13, on and C.INK or C.WHITE, 1, FT.bold)
       cx = cx + cwd + gap
     end
   end
 
-  local kw = (w - 40 - 9 * 7) / 10
-  local kh, gap = 50, 7
-  local ky0 = cy + 50
+  local kw = (w - 48 - 9 * 8) / 10
+  local many_rows = #KB.rows >= 6
+  local kh, gap = (many_rows and 42) or 54, (many_rows and 6) or 8
+  local ky0 = cy + ((many_rows and 40) or 44)
   local focus_cell = KB.cell_at(KB.r, KB.c)
   for r, row in ipairs(KB.rows) do
     for i, cell in ipairs(row) do
       local k = cell.k
       local span = cell.span or 1
-      local kx = x + 20 + cell.col * (kw + gap)
+      local kx = x + 24 + cell.col * (kw + gap)
       local kyy = ky0 + (r - 1) * (kh + gap)
       local cwd = span * kw + (span - 1) * gap
       local on = (not KB.in_cand) and r == KB.r and i == focus_cell
       local key = k
       local hov = hot(kx, kyy, cwd, kh, function() KB.key(key) end)
-      local label, fg, size = string.upper(k), C.TEXT, 17
-      if k == "BACK" then label, fg, size = T("退格"), C.ORANGE, 12.5
-      elseif k == "SPACE" then label, fg, size = T("空格"), C.TEAL, 12.5
-      elseif k == "CLEAR" then label, fg, size = T("清空"), C.RED, 12.5
-      elseif k == "DONE" then label, fg, size = T("完成"), C.WHITE, 13.5 end
+      local label, fg, size = LOC.upper(k), C.TEXT, (#KB.rows >= 6 and 14) or 16
+      if k == "BACK" then label, fg, size = T("退格"), C.TEXT, 12.5
+      elseif k == "SPACE" then label, fg, size = T("空格"), C.TEXT, 12.5
+      elseif k == "CLEAR" then label, fg, size = T("清空"), C.PINK, 12.5
+      elseif k == "DONE" then label, fg, size = T("完成"), C.PINK, 13 end
       if on then
-        if k == "DONE" then
-          grad(kx, kyy, cwd, kh, C.GREEN, C.TEAL, true, 10, 0)
-          fg = C.WHITE
-        else
-          grad(kx, kyy, cwd, kh, C.PINK, C.ORANGE, true, 10, 0)
-          fg = C.WHITE
-        end
-        outline(kx, kyy, cwd, kh, 0xFFFFFFFF, 10, 2.0)
+        V.silver(kx, kyy, cwd, kh)
+        fg = C.INK
+        outline(kx - 2, kyy - 2, cwd + 4, kh + 4, C.PINK, 4, 1.5)
       elseif k == "DONE" then
-        grad(kx, kyy, cwd, kh, al(C.GREEN, 0x8C), al(C.TEAL, 0x30), true, 10, 0)
-        outline(kx, kyy, cwd, kh, hov and 0xFFFFFFFF or al(C.GREEN, 0x99), 10, hov and 2.0 or 1.2)
+        solid(kx, kyy, cwd, kh, 0xFD5C8828, 3)
+        outline(kx + 0.5, kyy + 0.5, cwd - 1, kh - 1, hov and C.WHITE or al(C.PINK, 0xAA), 3, 1)
       else
-        local bg = 0xFFFFFF16
-        if k == "BACK" then bg = 0xFF954C30 elseif k == "SPACE" then bg = 0x3D5FCD30 elseif k == "CLEAR" then bg = 0xFF8A7A28 end
-        solid(kx, kyy, cwd, kh, bg, 10)
-        outline(kx, kyy, cwd, kh, hov and al(C.PINK, 0xCC) or 0xFFFFFF26, 10, hov and 1.6 or 1.0)
+        solid(kx, kyy, cwd, kh, hov and 0xFFFFFF1E or 0xFFFFFF10, 3)
+        outline(kx + 0.5, kyy + 0.5, cwd - 1, kh - 1, hov and 0xFFFFFF55 or 0xFFFFFF22, 3, 1)
       end
+      local avail_l = cwd - 6
+      if size == 12.5 and V.real_w(label, size, FT.bold) > avail_l then size = 11 end
       txt(label, kx + cwd / 2, kyy + (kh - size) / 2 - 1, size, fg, 1, FT.bold)
     end
   end
 
-  txt(TF("按 %s 输入 · %s 退格 · %s 清空 · %s 完成", pl("a"), pl("x"), pl("y"), pl("b")), x + w / 2, ky0 + 5 * (kh + gap) + 14, 11.5, C.TEXT2, 1, FT.reg)
-  if not is_en() then
-    txt(TF("拼音候选：上键进候选行，左右选字，%s 上屏", pl("a")), x + w / 2, ky0 + 5 * (kh + gap) + 36, 11, C.TEXT3, 1, FT.reg)
-  end
+  txt(TF("按 %s 输入 · %s 退格 · %s 清空 · %s 完成", pl("a"), pl("x"), pl("y"), pl("b")), x + w / 2, ky0 + #KB.rows * (kh + gap) + 14, 11.5, C.TEXT2, 1, FT.reg)
 end
 
 -- 最近搜索画在搜索页右侧卡片：2 列、最多 6 条，序号即数字键；没有记录时给一句提示
 function RECENT.draw(dx, dy, dw, dh)
-  txt(T("最近搜索"), dx + 26, dy + 18, 14, C.CHAMP, 0, FT.bold)
+  txt(T("最近搜索"), dx + 24, dy + 20, 15, C.WHITE, 0, FT.bold)
   local list = RECENT.list()
   local n = math.min(RECENT.SHOW, #list)
   if n == 0 then
-    txt(T("搜过的关键词会留在这里，下次一键重搜"), dx + 26, dy + 56, 12, C.TEXT3, 0, FT.reg)
+    txt(T("搜过的关键词会留在这里，下次一键重搜"), dx + 24, dy + 52, 12, C.TEXT3, 0, FT.reg)
     return
   end
-  local cols, cw, chh, gap = 2, (dw - 52 - 14) / 2, 36, 10
   for i = 1, n do
-    local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
-    local x, y = dx + 26 + col * (cw + gap), dy + 52 + row * (chh + gap)
+    local y = dy + 50 + (i - 1) * 42
     local focused = (ui.recent_focus == i)
-    local hov = hot(x, y, cw, chh, function() RECENT.run(i) end)
-    solid(x, y, cw, chh, focused and al(C.TEAL, 0x40) or (hov and 0xFFFFFF2A or 0xFFFFFF14), 11)
-    outline(x, y, cw, chh, focused and al(C.TEAL, 0xE0) or (hov and al(C.PINK, 0xAA) or 0xFFFFFF26), 11, focused and 1.6 or 1.0)
-    solid(x + 8, y + 8, 20, 20, al(C.PINK, 0x30), 6)
-    txt(tostring(i), x + 18, y + 10, 11.5, C.PINKS, 1, FT.bold)
-    txt(truncate(list[i], 17), x + 36, y + 9, 13, focused and C.WHITE or C.TEXT, 0, FT.reg)
+    local hov = hot(dx + 20, y, dw - 40, 38, function() RECENT.run(i) end)
+    V.row(dx + 20, y, dw - 40, 38, focused, true, hov)
+    txt(tostring(i), dx + 34, y + 10, 12, focused and C.INK2 or C.TEXT3, 0, FT.num)
+    txt(truncate(list[i], 30), dx + 62, y + 10, 13, focused and C.INK or C.TEXT, 0, focused and FT.bold or FT.reg)
   end
-  txt(TF("点一下或按数字 %s 重搜 · 手柄上下选中按 %s", "1-" .. n, pl("a")), dx + 26, dy + 52 + math.ceil(n / cols) * (chh + gap) + 6, 11, C.TEXT3, 0, FT.reg)
+  txt(TF("点一下或按数字 %s 重搜 · 手柄上下选中按 %s", "1-" .. n, pl("a")), dx + 24, dy + 50 + n * 42 + 10, 11, C.TEXT3, 0, FT.reg)
 end
 
 -- 右侧详情卡（分类列表 / 搜索 / 附近雷达共用）：图片、标签、标题、坐标、距离、可滚动正文、底部两枚按钮
 local function draw_detail_card(t, dx, dy, dw, dh, mode)
-  solid(dx, dy, dw, dh, C.CARD_DARK, 18)
-  outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
-  grad(dx + 26, dy + 16, 36, 4, C.PINK, C.ORANGE, true, 2, 0)
+  V.panel(dx, dy, dw, dh, 3)
   local g = D.groups[t.gi]
-  local tx = dx + 26
+  local tx = dx + 24
   local img_url, is_thumb = img_info(t)
   local has_img = img_url ~= nil
   local img_tex, img_st = nil, "none"
   if has_img then img_tex, img_st = img_texture(t) end
-  local iw, ih = 224, 126
-  local ix, iy = dx + dw - 26 - iw, dy + 24
-  local head_w = has_img and (dw - 52 - iw - 18) or (dw - 52)
+  local iw, ih = 214, 120
+  local ix, iy = dx + dw - 24 - iw, dy + 22
+  local head_w = has_img and (dw - 48 - iw - 20) or (dw - 48)
   local px = tx
-  px = draw_pill(px, dy + 26, truncate(LOC.L_gname(g), is_en() and 20 or 40), 11, al(C.PINK, 0x3A), C.PINKS, 22)
-  if (not is_en()) and t.area and t.area ~= "" then
-    px = draw_pill(px, dy + 26, t.area, 11, al(C.TEAL, 0x20), C.TEAL, 22)
+  local ru_m = LOC.is_ru()
+  local g_lbl = truncate(LOC.L_gname(g), (ru_m and 26) or (is_en() and 22 or 12))
+  local g_max_w = (has_img and (ix - tx - 8)) or (dw - 48)
+  g_lbl = V.trunc_px(g_lbl, 10.5, FT.bold, math.max(50, g_max_w - 28))
+  px = draw_pill(px, dy + 20, g_lbl, 10.5, 0xFD5C8824, C.PINK, 20)
+  local area_lbl = LOC.L_area(t)
+  if area_lbl ~= "" and (not has_img or px + 60 < ix - 6) then
+    local a_lim = has_img and (ix - px - 16) or (dw - 48 - (px - tx))
+    local a_short = V.trunc_px(area_lbl, 10.5, FT.bold, math.max(50, a_lim - 28))
+    local next_px = px + V.real_w(a_short, 10.5, FT.bold) + 28 + 6
+    if not has_img or next_px < ix - 4 then px = draw_pill(px, dy + 20, a_short, 10.5, 0xFFFFFF10, C.TEXT2, 20) end
   end
-  if t.tag and t.tag ~= "" then
+  if t.tag and t.tag ~= "" and (not has_img or px + 60 < ix - 6) then
     local tbg, tfg = tag_colors(t.tag)
-    px = draw_pill(px, dy + 26, truncate(LOC.tag_txt(t.tag), 18), 11, tbg, tfg, 22)
+    local t_lim = (has_img and (ix - px - 16)) or 260
+    local tag_txt = V.trunc_px(LOC.tag_txt(t.tag), 10.5, FT.bold, math.max(50, t_lim - 28))
+    local next_px = px + V.real_w(tag_txt, 10.5, FT.bold) + 28 + 6
+    if not has_img or next_px < ix - 2 then px = draw_pill(px, dy + 20, tag_txt, 10.5, tbg, tfg, 20) end
   end
-  local ty = dy + 56
+  local ty = dy + 50
   local title_lines = wrap_lines(LOC.L_tname(t), math.floor(head_w / 17))
   for i = 1, math.min(#title_lines, 2) do
-    txt(title_lines[i], tx, ty, 17, C.CHAMP, 0, FT.bold)
-    ty = ty + 24
+    txt(title_lines[i], tx, ty, 18.5, C.WHITE, 0, FT.bold)
+    ty = ty + 25
   end
-  txt(TF("坐标 %.0f, %.0f", t.x, t.y), tx, ty + 2, 11, C.TEXT3, 0, FT.reg)
-  txt(T("附近：") .. nearest_str(t), tx, ty + 19, 11.5, C.TEAL, 0, FT.reg)
+  txt(TF("坐标 %.0f, %.0f", t.x, t.y), tx, ty + 4, 11, C.TEXT3, 0, FT.reg)
+  txt(T("附近：") .. nearest_str(t), tx, ty + 22, 11.5, C.TEXT2, 0, FT.reg)
   local pd = NEAR.dist_to(t)
-  if pd then txt(TF("离你 %s", NEAR.dist(pd)), tx + head_w, ty + 2, 11, C.GREEN, 2, FT.bold) end
-  ty = ty + 44
+  if pd then txt(TF("离你 %s", NEAR.dist(pd)), tx + head_w, ty + 22, 11.5, C.PINK, 2, FT.bold) end
+  ty = ty + 46
   if has_img then
-    solid(ix, iy, iw, ih, 0x0D0718FF, 12)
+    solid(ix, iy, iw, ih, 0x0D0D14FF, 2)
     if img_tex then
-      vh.draw.image(img_tex, P(ix), Q(iy), DX(iw), DY(ih), 1.0)
+      vh.draw.image(img_tex, P(ix + 1), Q(iy + 1), DX(iw - 2), DY(ih - 2), 1.0)
       if is_thumb then
-        solid(ix + iw - 60, iy + ih - 22, 54, 17, 0x140F26D8, 5)
-        txt(T("位置示意"), ix + iw - 33, iy + ih - 19, 9.5, C.TEAL, 1, FT.reg)
+        solid(ix + iw - 62, iy + ih - 23, 56, 17, 0x15151CE0, 8)
+        txt(T("位置示意"), ix + iw - 34, iy + ih - 20, 9.5, C.TEXT2, 1, FT.reg)
       end
     else
       local ph
       if img_st == "failed" then
-        ph = is_en() and "Image unavailable right now" or (is_thumb and T("位置示意图暂不可用，稍后自动重试") or T("配图暂不可用，稍后自动重试"))
+        ph = is_en() and "Image unavailable" or (is_thumb and T("位置示意图暂不可用") or T("配图暂不可用"))
       else
         ph = is_en() and "Loading image…" or (is_thumb and T("位置图加载中…") or T("配图加载中…"))
       end
-      txt(ph, ix + iw / 2, iy + ih / 2 - 8, 11.5, C.TEXT3, 1, FT.reg)
+      txt(ph, ix + iw / 2, iy + ih / 2 - 7, 11.5, C.TEXT3, 1, FT.reg)
     end
-    outline(ix, iy, iw, ih, 0xFFFFFF2E, 12, 1.2)
-    if iy + ih + 8 > ty then ty = iy + ih + 8 end
+    outline(ix + 0.5, iy + 0.5, iw - 1, ih - 1, 0xFFFFFF2E, 2, 1)
+    if iy + ih + 10 > ty then ty = iy + ih + 10 end
   end
-  solid(tx, ty, dw - 52, 1, 0xFFFFFF22)
-  ty = ty + 13
-  local body_max = dy + dh - 58
+  solid(tx, ty, dw - 48, 1, 0xFFFFFF1E)
+  ty = ty + 12
+  local body_max = dy + dh - 56
   local guide = D.guides[g.slug] or {}
   local desc = ""
-  if is_en() then
+  if LOC.is_ru() then
+    desc = (t.desc_ru and t.desc_ru ~= "") and t.desc_ru or ((t.desc_en and t.desc_en ~= "") and t.desc_en or generic_group_intro(t.gi))
+  elseif is_en() then
     desc = (t.desc_en and t.desc_en ~= "") and t.desc_en or generic_group_intro(t.gi)
   else
     desc = (t.desc and t.desc ~= "") and t.desc or generic_group_intro(t.gi)
   end
   local how = LOC.gfield(guide, "how")
-  local trigger = is_en() and ((how ~= "") and how or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。"))
-    or ((t.trig and t.trig ~= "") and t.trig or ((how ~= "") and how or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。")))
-  -- 正文可滚动：按当前偏移整体上移画出来（裁剪在卡片正文区），画完量出总高度，再把偏移夹进范围
+  local trigger
+  if is_en() and not LOC.is_ru() then
+    trigger = (how ~= "") and how or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。")
+  elseif LOC.is_ru() then
+    trigger = (t.trig_ru and t.trig_ru ~= "") and t.trig_ru or ((how ~= "") and how or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。"))
+  else
+    trigger = (t.trig and t.trig ~= "") and t.trig or ((how ~= "") and how or T("到达图中标记的位置即可触发或拾取；具体条件以游戏内提示为准。"))
+  end
   local body_top = ty
   if ui.detail_id ~= t.id then
     ui.detail_id = t.id
@@ -4316,15 +4755,16 @@ local function draw_detail_card(t, dx, dy, dw, dh, mode)
   local scroll = math.max(0, math.min(ui.detail_scroll or 0, ui.detail_max or 0))
   local sy = body_top - scroll
   local far = sy + 6000
-  vh.draw.clip(P(tx - 2), Q(body_top - 2), DX(dw - 48), DY(body_max - body_top + 4))
-  local end_y = draw_section(T("背景"), desc, tx, sy, dw - 52, far, C.PINK)
-  end_y = draw_section(T("触发条件"), trigger, tx, end_y, dw - 52, far, C.ORANGE)
+  vh.draw.clip(P(tx - 2), Q(body_top - 2), DX(dw - 44), DY(body_max - body_top + 4))
+  local end_y = draw_section(T("背景"), desc, tx, sy, dw - 48, far, C.TEXT)
+  end_y = draw_section(T("触发条件"), trigger, tx, end_y, dw - 48, far, C.TEXT)
   local tip = LOC.gfield(guide, "tip")
   if tip ~= "" then
-    end_y = draw_section(T("提示"), tip, tx, end_y, dw - 52, far, C.TEAL)
+    end_y = draw_section(T("提示"), tip, tx, end_y, dw - 48, far, C.TEXT)
   end
-  if t.note and t.note ~= "" and not (is_en() and LOC.has_cjk(t.note)) then
-    end_y = draw_section(T("补充"), t.note, tx, end_y, dw - 52, far, C.TEXT3)
+  local note_s = LOC.is_ru() and ((t.note_ru and t.note_ru ~= "") and t.note_ru or "") or t.note
+  if note_s and note_s ~= "" and not ((is_en() or LOC.is_ru()) and LOC.has_cjk(note_s)) then
+    end_y = draw_section(T("补充"), note_s, tx, end_y, dw - 48, far, C.TEXT3)
   end
   vh.draw.clip()
   local view_h = body_max - body_top
@@ -4336,136 +4776,68 @@ local function draw_detail_card(t, dx, dy, dw, dh, mode)
     scroll = max_scroll
   end
   if max_scroll > 0 then
-    -- 右缘细滚动条；上下还有内容时在卡片内缘给个小三角提示
-    local track_h = view_h
-    local thumb_h = math.max(28, track_h * view_h / math.max(1, content_h))
-    local thumb_y = body_top + (track_h - thumb_h) * (scroll / max_scroll)
-    solid(dx + dw - 13, body_top, 4, track_h, 0xFFFFFF14, 2)
-    solid(dx + dw - 13, thumb_y, 4, thumb_h, al(C.TEAL, 0xB0), 2)
-    -- 用 ↑↓（字体里有的字形；▴▾ 不显示），垫一块深色底避免和正文叠在一起
-    if scroll > 2 then
-      solid(dx + dw / 2 - 12, body_top + 1, 24, 15, 0x140F26E6, 8)
-      txt("↑", dx + dw / 2, body_top + 1, 11, C.TEAL, 1, FT.bold)
-    end
-    if scroll < max_scroll - 2 then
-      solid(dx + dw / 2 - 12, body_max - 17, 24, 15, 0x140F26E6, 8)
-      txt("↓", dx + dw / 2, body_max - 17, 11, C.TEAL, 1, FT.bold)
-    end
+    local thumb_h = math.max(26, view_h * view_h / math.max(1, content_h))
+    local thumb_y = body_top + (view_h - thumb_h) * (scroll / max_scroll)
+    solid(dx + dw - 8, body_top, 3, view_h, 0xFFFFFF1A, 1.5)
+    solid(dx + dw - 8, thumb_y, 3, thumb_h, C.PINK, 1.5)
   end
 
   local by = dy + dh - 44
   local active = (S.active == t.id)
-  local bw1, bw2 = 200, 236
-  if hot(tx, by, bw1, 32, function() set_destination(t) end) then
-    outline(tx, by, bw1, 32, 0xFFFFFFFF, 11, 2.0)
-  end
-  if hot(tx + bw1 + 12, by, bw2, 32, function() toggle_done(t) end) then
-    outline(tx + bw1 + 12, by, bw2, 32, 0xFFFFFFFF, 11, 2.0)
-  end
+  local bw1, bw2 = 212, 222
+  local hov1 = hot(tx, by, bw1, 32, function() set_destination(t) end)
+  local hov2 = hot(tx + bw1 + 12, by, bw2, 32, function() toggle_done(t) end)
   if active then
-    solid(tx, by, bw1, 32, al(C.TEAL, 0x22), 11)
-    outline(tx, by, bw1, 32, al(C.TEAL, 0x99), 11, 1.4)
-    txt(mode == "radar" and T("取消目的地") or TF("再按 %s 取消目的地", pl("a")), tx + bw1 / 2, by + 8, 12, C.TEAL, 1, FT.bold)
+    V.btn_outline(tx, by, bw1, 32, mode == "radar" and T("取消目的地") or TF("再按 %s 取消", pl("a")), 12, hov1)
   else
-    grad(tx, by, bw1, 32, C.PINK, C.ORANGE, true, 11, 0)
-    txt(mode == "radar" and T("设为目的地") or (pl("a") .. T(" 设为目的地")), tx + bw1 / 2, by + 8, 12.5, C.WHITE, 1, FT.bold)
+    V.btn_white(tx, by, bw1, 32, mode == "radar" and T("设为目的地") or (pl("a") .. T(" 设为目的地")), 12.5, hov1)
   end
   local bx2 = tx + bw1 + 12
-  local done = D.effective_done(t.id)
-  if done then
-    solid(bx2, by, bw2, 32, al(C.GREEN, 0x22), 11)
-    outline(bx2, by, bw2, 32, al(C.GREEN, 0x88), 11, 1.4)
-    txt(TF("已完成 · 长按 %s / 空格取消", pl("a")), bx2 + bw2 / 2, by + 8, 12, C.GREEN, 1, FT.reg)
+  local done = D.row_state(t)
+  local done_lbl
+  if LOC.is_ru() then
+    done_lbl = done and TF("已完成 · 长按 %s 取消", pl("a")) or TF("长按 %s 标记完成", pl("a"))
+  elseif is_en() then
+    done_lbl = done and TF("Done - hold %s to undo", pl("a")) or TF("Hold %s to mark done", pl("a"))
   else
-    solid(bx2, by, bw2, 32, 0xFFFFFF1C, 11)
-    txt(TF("长按 %s / 空格 标记完成", pl("a")), bx2 + bw2 / 2, by + 8, 12, C.TEXT2, 1, FT.reg)
+    done_lbl = done and TF("已完成 · 长按 %s 取消", pl("a")) or TF("长按 %s 标记完成", pl("a"))
   end
+  local dsize = 11.5
+  if V.real_w(done_lbl, dsize, FT.reg) > bw2 - 12 then dsize = 10.5 end
+  V.btn_outline(bx2, by, bw2, 32, done_lbl, dsize, hov2)
 end
 
 local function draw_list(is_search)
   local items = current_list()
   local n = #items
+  V.panel(V.LEFT_BOX_X, V.LEFT_BOX_Y, V.LEFT_W, V.LEFT_BOX_H, 3)
+  local y0 = is_search and V.SEARCH_Y0 or V.LIST_Y0
   if is_search then
     draw_search_bar()
   else
     local gi = D.gindex[ui.group_slug]
     local g = D.groups[gi] or { name = "列表", slug = "", bucket = "" }
-    local title = LOC.L_gname(g)
-    if ui.kenton_view then title = is_en() and "Kenton's Treasure" or "肯顿宝藏" end
-    if ui.wreck_site and D.byid[ui.wreck_site] then title = LOC.L_tname(D.byid[ui.wreck_site]) end
-    if ui.wreck_site == "__belpoint_strait" then title = "Belpoint Strait" end
-    if ui.wreck_site == "__bobcat_dive_site" then title = "Bobcat Dive Site" end
     local b = D.buckets[D.bindex[g.bucket] or 0] or {}
-    local total = D.display_group_stats(gi)
-    local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(total))
-    if ui.kenton_view and not ui.wreck_site then
-      subtitle = is_en() and "Underwater Finds · Wrecks" or "水下发现 · 沉船"
+    local title_s = truncate(LOC.L_gname(g), (LOC.is_ru() and 22) or (is_en() and 34 or 14))
+    txt(title_s, X0 + 14, V.LEFT_BOX_Y + 10, 18, C.WHITE, 0, FT.bold)
+    local sub_x = X0 + 14 + V.real_w(title_s, 18, FT.bold) + 12
+    local avail_sub = (V.LEFT_BOX_X + V.LEFT_W - 14) - sub_x
+    if avail_sub > 50 then
+      local sub_t = truncate(LOC.L_bname(b) .. " · " .. fmtnum(D.gtotal[gi]), math.max(4, math.floor(avail_sub / (is_en() and 6.5 or 11.5))))
+      txt(sub_t, sub_x, V.LEFT_BOX_Y + 16, 11, C.TEXT3, 0, FT.reg)
     end
-    if ui.wreck_site then
-      subtitle = is_en() and "Underwater Finds · Site and treasures" or "水下发现 · 地点与宝藏"
-    end
-    if g.models then
-      local stats = D.weapon_summary or {found=0,known=0,total=g.total}
-      local count = stats.known == stats.total and tostring(stats.found) or (tostring(stats.found) .. "+")
-      subtitle = (is_en() and "Discovered " or "已发现型号 ") ..
-        count .. "/" .. tostring(stats.total)
-    end
-    txt(title, X0, 116, 20, C.CHAMP, 0, FT.bold)
-    txt(subtitle, X0, 148, 11.5, C.TEXT2, 0, FT.reg)
-
-    local fw, gap = is_en() and 74 or 62, 5
-    local fx = X1 - (#FILTERS * (fw + gap) - gap)
-    -- 「按距离」开关：打开后本类列表按离玩家远近排，最近的在前
-    local on_dist = (ui.list_sort == "dist")
-    local chw = is_en() and 88 or 62
-    local chx = fx - gap - chw
-    local chip_focus = (not is_search) and (ui.chip_focus or 0) or 0
-    -- 芯片行左侧的常驻小提示：焦点还在列表里时告诉手柄玩家「←→ 排序/筛选」能操作芯片行
-    -- （页脚位置不够时这条会被挤掉，所以直接画在芯片旁边）
-    if chip_focus == 0 and not is_search then
-      local ht = T("排序/筛选")
-      local up_w = hint_chip_w("←→")
-      local hw2 = up_w + 6 + units(ht) * 10.8
-      local hx = chx - 12 - hw2
-      if hx > X0 + units(title) * 20 + 14 then
-        draw_chip(hx, "←→", true, 121)
-        txt(ht, hx + up_w + 6, 125, 10.8, C.TEXT2, 0, FT.reg)
-      end
-    end
-    local hovc = hot(chx, 118, chw, 26, function() ui.chip_focus = 0; NEAR.chip_apply(1) end)
-    if hovc and not on_dist then outline(chx, 118, chw, 26, al(C.PINK, 0xAA), 13, 1.4) end
-    if on_dist then grad(chx, 118, chw, 26, C.PINK, C.ORANGE, true, 13, 0)
-    elseif chip_focus == 1 then solid(chx, 118, chw, 26, al(C.PINK, 0x4E), 13)
-    else solid(chx, 118, chw, 26, 0xFFFFFF1A, 13) end
-    if chip_focus == 1 then
-      outline(chx - 2, 116, chw + 4, 30, al(C.PINK, 0x55), 15, 1.0)
-      outline(chx, 118, chw, 26, 0xFFFFFFFF, 13, 2.2)
-    end
-    txt(T("按距离"), chx + chw / 2, 123, 11.5, (on_dist or chip_focus == 1) and C.WHITE or C.TEXT2, 1, (on_dist or chip_focus == 1) and FT.bold or FT.reg)
-    for i, f in ipairs(FILTERS) do
-      local on = (not on_dist) and (ui.list_filter == i)
-      local hov = hot(fx, 118, fw, 26, function() ui.chip_focus = 0; NEAR.chip_apply(i + 1) end)
-      if hov and not on then outline(fx, 118, fw, 26, al(C.PINK, 0xAA), 13, 1.4) end
-      if on then grad(fx, 118, fw, 26, C.PINK, C.ORANGE, true, 13, 0)
-      elseif chip_focus == 1 + i then solid(fx, 118, fw, 26, al(C.PINK, 0x4E), 13)
-      else solid(fx, 118, fw, 26, 0xFFFFFF1A, 13) end
-      if chip_focus == 1 + i then
-        outline(fx - 2, 116, fw + 4, 30, al(C.PINK, 0x55), 15, 1.0)
-        outline(fx, 118, fw, 26, 0xFFFFFFFF, 13, 2.2)
-      end
-      txt(T(f.label), fx + fw / 2, 123, 11.5, (on or chip_focus == 1 + i) and C.WHITE or C.TEXT2, 1, (on or chip_focus == 1 + i) and FT.bold or FT.reg)
-      fx = fx + fw + gap
-    end
+    V.draw_chips(X0 + 14, V.LEFT_BOX_Y + 38, V.LEFT_W - 28)
+    solid(V.LEFT_BOX_X + 12, y0 - 6, V.LEFT_W - 24, 1, 0xFFFFFF24, 0)
   end
 
-  local ROWS = is_search and 9 or 10
+  local ROWS = V.LIST_ROWS
+  local step = V.LIST_STEP
   if n == 0 then
     ui.list_focus = 0
     ui.list_scroll = 1
   else
     if (ui.list_focus or 0) < 0 then ui.list_focus = 0 end
     if ui.list_focus > n then ui.list_focus = n end
-    -- list_focus == 0 表示未选中任何条目：列表停在首页，不做选中滚动
     if ui.list_focus >= 1 then
       if ui.list_focus < ui.list_scroll then ui.list_scroll = ui.list_focus end
       if ui.list_focus >= ui.list_scroll + ROWS then ui.list_scroll = ui.list_focus - ROWS + 1 end
@@ -4474,13 +4846,18 @@ local function draw_list(is_search)
     if ui.list_scroll > maxs then ui.list_scroll = maxs end
     if ui.list_scroll < 1 then ui.list_scroll = 1 end
   end
-  local x, y0, w, h, step = X0, is_search and 196 or 174, 480, 45, 49
+  local x, w = X0, V.LEFT_W
   if n == 0 then
     local et, es
     if is_search then
       if search_text() == "" then
-        et = is_en() and (ui.search_active and "Type English keywords" or "No search query") or (ui.search_active and T("输入拼音选字，或 Ctrl+V 粘贴中文") or T("还没有搜索关键词"))
-        es = is_en() and "Search by English name, type or tag. Ctrl+V to paste." or T("例：打 tejing 选 \"特警\"；Ctrl+V 粘贴中文；也可全拼/首字母/英文")
+        if LOC.is_ru() then
+          et = ui.search_active and T("Type English keywords") or T("No search query")
+          es = T("例：打 tejing 选 \"特警\"；支持全拼/首字母/英文")
+        else
+          et = is_en() and (ui.search_active and "Type English keywords" or "No search query") or (ui.search_active and T("输入拼音选字或 Ctrl+V 粘贴") or T("还没有搜索关键词"))
+          es = is_en() and "Search by English name, type or tag. Ctrl+V to paste." or T("例：打 tejing 选 \"特警\"；支持全拼/首字母/英文")
+        end
       else
         et = T("没有符合条件的条目")
         es = T("换个关键词或拼音再试。")
@@ -4489,10 +4866,10 @@ local function draw_list(is_search)
       et = T("没有符合条件的条目")
       es = T("左右键切换筛选看看。")
     end
-    txt(et, x + 8, y0 + 30, 14, C.TEXT2, 0, FT.bold)
-    txt(es, x + 8, y0 + 58, 11.5, C.TEXT3, 0, FT.reg)
+    txt(truncate(et, 30), x + 8, y0 + 16, 14, C.TEXT2, 0, FT.bold)
+    txt(truncate(es, 52), x + 8, y0 + 38, 11, C.TEXT3, 0, FT.reg)
   end
-  vh.draw.clip(P(x), Q(y0), DX(w), DY(ROWS * step))
+  vh.draw.clip(P(x - 4), Q(y0 - 4), DX(w + 8), DY(ROWS * step + 8))
   local chips_on = (not is_search) and (ui.chip_focus or 0) > 0
   for r = 1, ROWS do
     local idx = ui.list_scroll + r - 1
@@ -4500,94 +4877,82 @@ local function draw_list(is_search)
     if not t then break end
     local yy = y0 + (r - 1) * step
     local focused = (idx == ui.list_focus)
-    local hov = hot(x, yy, w, h, function() ui.list_focus = idx; confirm_action() end)
-    if focused and not chips_on then
-      grad(x, yy, w, h, al(C.PINK, 0x4A), 0x8A3DC116, true, 11, 0)
-      outline(x, yy, w, h, al(C.PINK, 0xD8), 11, 1.6)
-      solid(x + 1, yy + 10, 3.5, h - 20, C.PINK, 2)
-    elseif focused then
-      -- 焦点在顶部芯片行时，列表行只留一层弱高亮，避免两个焦点同时发亮
-      solid(x, yy, w, h, 0xFFFFFF12, 11)
-      outline(x, yy, w, h, 0xFFFFFF2E, 11, 1.0)
-    else
-      if hov then solid(x, yy, w, h, 0xFFFFFF1C, 11) else solid(x, yy, w, h, 0xFFFFFF10, 11) end
-    end
+    local hov = hot(x, yy, w, step - 2, function() ui.list_focus = idx; ui.chip_focus = 0; confirm_action() end)
+    V.row(x, yy, w, step - 2, focused, not chips_on, hov)
+    local invert = focused and not chips_on
     local done = D.row_state(t)
-    txt(t.category_row and "›" or done and "✓" or "○", x + 16, yy + 12, 14, done and C.GREEN or C.TEXT3, 0, FT.bold)
-    txt(truncate(LOC.L_tname(t), 42), x + 40, yy + 5, 14, (focused and not chips_on) and C.CHAMP or C.TEXT, 0, FT.bold)
-    local sub
+    if done and not invert then
+      -- 已完成底色（方案 1：白 6% 淡底；避开左侧粉竖条位置）
+      local pad_left_bar = chips_on and 3 or 0
+      solid(x + pad_left_bar, yy, w - pad_left_bar, step - 2, 0xFFFFFF0F, 2)
+    end
+    local t_main = invert and C.INK or (done and 0xA8A6B4FF or C.TEXT)
+    local t_sub = invert and C.INK2 or C.TEXT3
+    local pd_s = ""
+    local pd = NEAR.dist_to(t)
+    if pd then pd_s = NEAR.dist(pd) end
+    local has_active = (S.active == t.id)
+    local tx_off = done and 15 or 0
+    local tag_s = (t.tag and t.tag ~= "") and LOC.tag_txt(t.tag) or ""
+    local tag_px_w = (tag_s ~= "") and (units(tag_s) * 9.5 + 12) or 0
+    local right_pad = (pd_s ~= "" and (units(pd_s) * 10.5 + 14) or 0) + (has_active and 46 or 0)
+    local avail_title = math.max(40, w - 34 - tx_off - right_pad - 12)
+
+    if done then
+      V.check(x + 14, yy + 7, 10, invert and C.INK2 or C.TEXT2, 1.7)
+    end
+    local dest_s = T("目的地")
+    local dest_w = V.real_w(dest_s, 10, FT.bold)
+    local pd_x_off = has_active and (dest_w + 10) or 0
+    local name_font = invert and FT.bold or FT.reg
+    local name_s = V.trunc_px(LOC.L_tname(t), 13, name_font, avail_title - 4)
+    txt(name_s, x + 14 + tx_off, yy + 3, 13, t_main, 0, name_font)
+    local sub = is_search and (LOC.L_gname(D.groups[t.gi]) .. " · " .. LOC.L_area(t)) or LOC.L_area(t)
     if D.virtual_wreck(t.id) then
       local found = 0
       for _, id in ipairs(D.wreck_children[t.id]) do if D.effective_done(id) then found = found + 1 end end
       sub = (is_en() and "Treasures · " or "宝藏 · ") .. found .. "/" .. tostring(#D.wreck_children[t.id])
     elseif t.category_row then
       local ki = D.gindex["kenton-treasure"]
-      sub = (is_en() and "Wrecks and treasures" or "沉船与宝藏") .. " · " ..
-        tostring(D.gdone[ki] or 0) .. "/" .. tostring(D.gtotal[ki] or 0)
-    elseif not is_search and t.id == "mk_qp0jwx62" and not ui.wreck_site then
-      local found = 0
-      for _, id in ipairs(D.ocio_doubloons) do
-        if D.effective_done(id) then found = found + 1 end
-      end
-      sub = (is_en() and "Gold Doubloons · " or "金币 · ") .. found .. "/4"
+      sub = (is_en() and "Wrecks and treasures · " or "沉船与宝藏 · ") .. tostring(D.gdone[ki] or 0) .. "/" .. tostring(D.gtotal[ki] or 0)
     elseif not is_search and ui.group_slug == "underwater-discovery" and ui.kenton_view and not ui.wreck_site and D.wreck_children[t.id] then
       sub = (is_en() and "Treasures · " or "宝藏 · ") .. tostring(#D.wreck_children[t.id])
     elseif ui.wreck_site and D.wreck_parent[t.id] then
-      if ui.wreck_site == "mk_qp0jwx62" then
-        sub = is_en() and "Gold Doubloon" or "金币"
-      else
-        sub = is_en() and "Treasure" or "宝藏"
-      end
-    elseif is_search then
-      local g = D.groups[t.gi]
-      sub = LOC.L_gname(g) .. " · " .. LOC.L_area(t)
-    else
-      sub = LOC.L_area(t)
+      sub = ui.wreck_site == "mk_qp0jwx62" and (is_en() and "Gold Doubloon" or "金币") or (is_en() and "Treasure" or "宝藏")
     end
-    -- 副行右侧显示离玩家的直线距离（拿不到位置就不显示）；当前目的地那行右侧被「目的地」占用
-    local pd_s = ""
-    local pd = NEAR.dist_to(t)
-    if pd then pd_s = NEAR.dist(pd) end
-    local rx = x + w - (S.active == t.id and 92 or 14)
-    local right_edge = rx - (pd_s ~= "" and (units(pd_s) * 10.5 + 10) or 0)
     local group = D.groups[t.gi]
-    local number = group and group.slug == "gold-doubloon" and t.group_pos and
-      TF(" · 本类第 %s 个", tostring(t.group_pos)) or ""
-    local sub_width = math.max(6, math.floor((right_edge - (x + 40)) / 11) - units(number))
-    local sub_s = truncate(sub, sub_width) .. number
-    local sx = x + 40
-    txt(sub_s, sx, yy + 25, 11, C.TEXT2, 0, FT.reg)
-    sx = sx + units(sub_s) * 11
-    if t.tag and t.tag ~= "" then
-      local bg, fg = tag_colors(t.tag)
-      local ttag = LOC.tag_txt(t.tag)
-      local pw = units(ttag) * 10 + 16
-      if sx + 14 + pw < right_edge then
-        sx = draw_pill(sx + 6, yy + 23, ttag, 10, bg, fg, 19)
-      end
+    if group and group.slug == "gold-doubloon" and t.group_pos then
+      sub = sub .. TF(" · 本类第 %s 个", tostring(t.group_pos))
     end
-    if pd_s ~= "" then txt(pd_s, rx, yy + 25, 10.5, C.GREEN, 2, FT.reg) end
-    if S.active == t.id then
-      solid(x + w - 84, yy + 11, 70, 22, al(C.PINK, 0x38), 11)
-      outline(x + w - 84, yy + 11, 70, 22, al(C.PINK, 0xAA), 11, 1.2)
-      txt(T("目的地"), x + w - 49, yy + 15, 11, C.CHAMP, 1, FT.bold)
+    local avail_sub = math.max(40, w - 34 - tx_off - tag_px_w - 8)
+    local sub_font = FT.reg
+    sub = V.trunc_px(sub, 9.5, sub_font, avail_sub)
+    txt(sub, x + 14 + tx_off, yy + 19, 9.5, t_sub, 0, sub_font)
+
+    local rx = x + w - 12
+    if pd_s ~= "" then
+      txt(pd_s, rx - pd_x_off, yy + 4, 10.5, invert and C.INK or (pd and C.PINK or C.TEXT2), 2, FT.bold)
+    end
+    if has_active then
+      txt(dest_s, rx, yy + 4, 10, C.PINK, 2, FT.bold)
+    end
+    if tag_s ~= "" then
+      local blocked = TAG_BLOCK[t.tag] ~= nil
+      local tcol
+      if blocked then tcol = invert and 0x8A5410FF or AMBER
+      else tcol = invert and C.INK or C.TEXT2 end
+      txt(tag_s, rx, yy + 20, 9.5, tcol, 2, FT.bold)
     end
   end
   vh.draw.clip()
-  if n > 0 then
-    if (ui.list_focus or 0) >= 1 then
-      txt(TF("第 %d / %d 条", ui.list_focus, n), x, 670, 11, C.TEXT3, 0, FT.reg)
-    else
-      txt(TF("共 %d 条", n), x, 670, 11, C.TEXT3, 0, FT.reg)
-    end
-  end
+  local st_y = V.LEFT_BOX_Y + V.LEFT_BOX_H - 22
+  txt((ui.list_focus or 0) >= 1 and TF("第 %d / %d 条", ui.list_focus, n) or TF("共 %d 条", n), x + 14, st_y, 10.5, C.TEXT3, 0, FT.reg)
 
-  -- 虚拟键盘打开时，右侧详情卡的位置换成键盘
   if is_search and ui.kb then
     KB.draw(KB.box.x, KB.box.y, KB.box.w, KB.box.h)
     return
   end
-  local dx, dy, dw, dh = 524, 174, 628, 500
+  local dx, dy, dw, dh = V.DETAIL_X, V.DETAIL_Y, V.DETAIL_W, V.DETAIL_H
   local t = items[ui.list_focus]
   if t and t.model then
     txt(LOC.L_tname(t), dx+26,dy+40,17,C.CHAMP,0,FT.bold)
@@ -4597,22 +4962,15 @@ local function draw_list(is_search)
     return
   end
   if not t then
-    solid(dx, dy, dw, dh, C.CARD_DARK, 18)
-    outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
-    grad(dx + 26, dy + 16, 36, 4, C.PINK, C.ORANGE, true, 2, 0)
-    -- 搜索页还没输入：右侧卡片换成「最近搜索」
+    V.panel(dx, dy, dw, dh, 3)
     if is_search and search_text() == "" then
       RECENT.draw(dx, dy, dw, dh)
     elseif (not is_search) and n > 0 and (ui.list_focus or 0) == 0 then
-      -- 未选中状态（没有固定条目时，按新条件排序/筛选后或进入列表时的默认状态）
       local ccx = dx + dw / 2
-      solid(ccx - 26, dy + 160, 52, 52, 0xFFFFFF10, 26)
-      outline(ccx - 26, dy + 160, 52, 52, 0xFFFFFF2E, 26, 1.2)
-      txt("○", ccx, dy + 170, 22, C.TEXT3, 1, FT.bold)
-      txt(T("未选中条目"), ccx, dy + 236, 15, C.TEXT2, 1, FT.bold)
-      txt(T("用方向键选择条目，这里会显示详情和配图"), ccx, dy + 264, 11.5, C.TEXT3, 1, FT.reg)
+      txt(T("未选中条目"), ccx, dy + 210, 15, C.TEXT2, 1, FT.bold)
+      txt(T("用方向键选择条目，这里会显示详情和配图"), ccx, dy + 238, 12, C.TEXT3, 1, FT.reg)
     else
-      txt(T("没有可显示的条目"), dx + 26, dy + 150, 14, C.TEXT3, 0, FT.bold)
+      txt(T("没有可显示的条目"), dx + 24, dy + 24, 14, C.TEXT3, 0, FT.bold)
     end
   else
     draw_detail_card(t, dx, dy, dw, dh, "list")
@@ -4622,96 +4980,48 @@ end
 -- 一个勾选格：方框 + 对勾 + 名称
 function NEAR.tick(x, y, w, h, label, on, focused, hov)
   if focused then
-    grad(x, y, w, h, al(C.PINK, 0x4A), 0x8A3DC116, true, 9, 0)
-    outline(x, y, w, h, al(C.PINK, 0xD8), 9, 1.6)
+    V.silver(x, y, w, h)
   elseif hov then
-    solid(x, y, w, h, 0xFFFFFF1C, 9)
-    outline(x, y, w, h, al(C.PINK, 0x88), 9, 1.2)
+    solid(x, y, w, h, 0xFFFFFF14, 3)
   else
-    solid(x, y, w, h, 0xFFFFFF10, 9)
+    solid(x, y, w, h, 0xFFFFFF0A, 3)
   end
-  local bs = 15
+  local bs = 14
   local bx, by = x + 10, y + (h - bs) / 2
   if on then
-    solid(bx, by, bs, bs, al(C.TEAL, 0x5C), 4)
-    outline(bx, by, bs, bs, C.TEAL, 4, 1.2)
-    txt("✓", bx + bs / 2, by - 1, 12, C.WHITE, 1, FT.bold)
+    solid(bx, by, bs, bs, C.PINK, 2)
+    V.check(bx + 2, by + 2, bs - 4, C.WHITE, 1.6)
   else
-    solid(bx, by, bs, bs, 0xFFFFFF14, 4)
-    outline(bx, by, bs, bs, 0xFFFFFF50, 4, 1.2)
+    solid(bx, by, bs, bs, 0xFFFFFF10, 2)
+    outline(bx + 0.5, by + 0.5, bs - 1, bs - 1, focused and 0x14141A80 or 0xFFFFFF50, 2, 1)
   end
-  txt(label, bx + bs + 9, y + (h - 12.5) / 2, 12.5, on and C.TEXT or C.TEXT3, 0, on and FT.bold or FT.reg)
+  txt(label, bx + bs + 8, y + (h - 12) / 2, 12, focused and C.INK or (on and C.TEXT or C.TEXT3), 0, on and FT.bold or FT.reg)
 end
 
 local function draw_pick()
   local head_on = (ui.pick_focus == 0)
-  txt(T("附近雷达"), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  txt(T("按直线距离列出离你最近的 10 个点位；短按设/取消目的地，长按标记完成，按 Y 跳转详情页。"), X0, 148, 11.5, C.TEXT2, 0, FT.reg)
+  txt(T("附近雷达"), X0, 60, 19, C.WHITE, 0, FT.bold)
 
-  -- 页标题旁的「包含已完成」开关（不进设置页）
   local hd = NEAR.header
-  local tgl_w, tgl_h = hd.toggle_w, hd.toggle_h
-  local tgl_x, tgl_y = X0 + units(T("附近雷达")) * 20 + 18, 114
-  local on_done = S.prefs.near_done == true
-  local f_tgl = head_on and ui.pick_head == 1
-  local hov_tgl = hot(tgl_x, tgl_y, tgl_w, tgl_h, function()
-    ui.pick_focus = 0
-    ui.pick_head = 1
-    NEAR.toggle_done_pref()
-  end)
-  if f_tgl then
-    grad(tgl_x, tgl_y, tgl_w, tgl_h, al(C.PINK, 0x4A), 0x8A3DC116, true, 9, 0)
-    outline(tgl_x, tgl_y, tgl_w, tgl_h, al(C.PINK, 0xD8), 9, 1.6)
-  elseif hov_tgl then
-    solid(tgl_x, tgl_y, tgl_w, tgl_h, 0xFFFFFF1C, 9)
-    outline(tgl_x, tgl_y, tgl_w, tgl_h, al(C.PINK, 0x88), 9, 1.2)
-  else
-    solid(tgl_x, tgl_y, tgl_w, tgl_h, 0xFFFFFF10, 9)
-  end
-  local bs = 15
-  local tbx, tby = tgl_x + 10, tgl_y + (tgl_h - bs) / 2
-  if on_done then
-    solid(tbx, tby, bs, bs, al(C.TEAL, 0x5C), 4)
-    outline(tbx, tby, bs, bs, C.TEAL, 4, 1.2)
-    txt("✓", tbx + bs / 2, tby - 1, 12, C.WHITE, 1, FT.bold)
-  else
-    solid(tbx, tby, bs, bs, 0xFFFFFF14, 4)
-    outline(tbx, tby, bs, bs, 0xFFFFFF50, 4, 1.2)
-  end
-  txt(T("包含已完成"), tbx + bs + 9, tgl_y + (tgl_h - 12.5) / 2, 12.5, on_done and C.TEXT or C.TEXT2, 0, on_done and FT.bold or FT.reg)
-
-  -- 右上角：抽一个（小按钮）
   local rbw, rbh = hd.roll_w, hd.roll_h
-  local rbx, rby = X1 - rbw, 114
-  local f_roll = head_on and ui.pick_head == 2
+  local rbx, rby = X1 - rbw, 56
+  local f_roll = head_on
   local hov_roll = hot(rbx, rby, rbw, rbh, function()
     ui.pick_focus = 0
     ui.pick_head = 2
     act_random()
   end)
-  if f_roll then
-    grad(rbx, rby, rbw, rbh, C.PINK, C.ORANGE, true, 11, 0)
-    outline(rbx, rby, rbw, rbh, 0xFFFFFFFF, 11, 2.0)
-  elseif hov_roll then
-    grad(rbx, rby, rbw, rbh, al(C.PINK, 0xCC), al(C.ORANGE, 0xCC), true, 11, 0)
-    outline(rbx, rby, rbw, rbh, 0xFFFFFFFF, 11, 1.6)
-  else
-    grad(rbx, rby, rbw, rbh, al(C.PINK, 0x38), al(C.ORANGE, 0x28), true, 11, 0)
-    outline(rbx, rby, rbw, rbh, al(C.PINK, 0x88), 11, 1.2)
-  end
-  txt(T("抽一个"), rbx + rbw / 2, rby + 8, 13, f_roll and C.WHITE or C.CHAMP, 1, FT.bold)
+  V.btn_white(rbx, rby, rbw, rbh, T("抽一个"), 13, f_roll or hov_roll)
+  if f_roll then outline(rbx - 2, rby - 2, rbw + 4, rbh + 4, C.PINK, 4, 1.5) end
 
-  -- 左栏：雷达卡片（480 宽）
   local dx, dy, dw, dh = NEAR.box.x, NEAR.box.y, NEAR.box.w, NEAR.box.h
   local on_near = NEAR.focused()
-  solid(dx, dy, dw, dh, C.CARD_DARK, 18)
-  outline(dx, dy, dw, dh, on_near and al(C.TEAL, 0xC8) or 0xFFFFFF1F, 18, on_near and 1.8 or 1.2)
-  grad(dx + 20, dy + 14, 32, 4, C.TEAL, C.OCEAN, true, 2, 0)
+  V.panel(dx, dy, dw, dh, 3)
+  outline(dx + 0.5, dy + 0.5, dw - 1, dh - 1, on_near and 0xFFFFFF2C or 0xFFFFFF18, 3, 1)
 
-  -- 第 1 行：筛选折叠按钮 + 状态 + 刷新
-  local fy = dy + 12
   local fold_w, fh = NEAR.fold_w, NEAR.fold_h
-  local fold_x = dx + 22
+  local fold_x = dx + 14
+  local fy = dy + 10
   local open_ticks = NEAR.ticks_open()
   local f_fold = on_near and ui.near_focus == 1 and ui.near_col == 1
   local hov_fold = hot(fold_x, fy, fold_w, fh, function()
@@ -4721,18 +5031,15 @@ local function draw_pick()
     NEAR.toggle_ticks()
   end)
   if f_fold then
-    grad(fold_x, fy, fold_w, fh, al(C.PINK, 0x4A), 0x8A3DC116, true, 8, 0)
-    outline(fold_x, fy, fold_w, fh, al(C.PINK, 0xD8), 8, 1.6)
-  elseif hov_fold then
-    solid(fold_x, fy, fold_w, fh, 0xFFFFFF1C, 8)
-    outline(fold_x, fy, fold_w, fh, al(C.PINK, 0x88), 8, 1.2)
+    V.silver(fold_x, fy, fold_w, fh)
   else
-    solid(fold_x, fy, fold_w, fh, 0xFFFFFF14, 8)
+    solid(fold_x, fy, fold_w, fh, hov_fold and 0xFFFFFF1E or 0xFFFFFF10, 3)
+    outline(fold_x + 0.5, fy + 0.5, fold_w - 1, fh - 1, 0xFFFFFF2C, 3, 1)
   end
-  txt(T(open_ticks and "收起筛选" or "展开筛选"), fold_x + fold_w / 2, fy + 6, 10.5, open_ticks and C.TEXT or C.TEAL, 1, FT.bold)
+  txt(T(open_ticks and "收起筛选" or "展开筛选"), fold_x + fold_w / 2, fy + 6, 11, f_fold and C.INK or C.TEXT2, 1, FT.bold)
 
   local rfw = NEAR.refresh_w
-  local rfx = dx + dw - 22 - rfw
+  local rfx = fold_x + fold_w + 8
   local f_ref = on_near and ui.near_focus == 1 and ui.near_col == 2
   local hov_ref = hot(rfx, fy, rfw, fh, function()
     ui.pick_focus = 1
@@ -4742,64 +5049,53 @@ local function draw_pick()
     notice(T("已刷新附近"))
   end)
   if f_ref then
-    grad(rfx, fy, rfw, fh, C.PINK, C.ORANGE, true, 8, 0)
-    outline(rfx, fy, rfw, fh, 0xFFFFFFFF, 8, 2.0)
+    V.silver(rfx, fy, rfw, fh)
   else
-    solid(rfx, fy, rfw, fh, hov_ref and 0xFFFFFF30 or 0xFFFFFF1A, 8)
-    outline(rfx, fy, rfw, fh, 0xFFFFFF36, 8, 1.0)
+    solid(rfx, fy, rfw, fh, hov_ref and 0xFFFFFF1E or 0xFFFFFF10, 3)
+    outline(rfx + 0.5, fy + 0.5, rfw - 1, fh - 1, 0xFFFFFF2C, 3, 1)
   end
-  txt(T("刷新"), rfx + rfw / 2, fy + 6, 11, f_ref and C.WHITE or C.TEXT, 1, FT.bold)
+  txt(T("刷新"), rfx + rfw / 2, fy + 6, 11, f_ref and C.INK or C.TEXT2, 1, FT.bold)
 
-  -- 状态字（夹在折叠按钮和刷新按钮之间）
-  local status
-  if NEAR.ok then
-    status = TF("玩家位置 %.0f, %.0f", NEAR.px, NEAR.py) .. TF(" · 符合条件 %d 个", NEAR.total)
-  else
-    status = T("拿不到玩家位置：进入游戏世界后按刷新")
-  end
-  local st_x = fold_x + fold_w + 8
-  local st_max = (rfx - 8) - st_x
-  txt(truncate(status, math.max(6, math.floor(st_max / 10.2))), st_x, fy + 8, 10.2, NEAR.ok and C.TEXT3 or C.ORANGE, 0, FT.reg)
+  local status = NEAR.ok and ((is_en() and not LOC.is_ru()) and TF("%d match", NEAR.total) or (LOC.is_ru() and string.format("Найдено: %d", NEAR.total)) or TF("符合条件 %d 个", NEAR.total)) or T("进入游戏后按刷新")
+  local st_x = rfx + rfw + 10
+  local st_max = (dx + dw - 12) - st_x
+  status = V.trunc_px(status, 10.5, FT.reg, st_max)
+  txt(status, st_x, fy + 7, 10.5, NEAR.ok and C.TEXT3 or C.PINK, 0, FT.reg)
 
-  -- 分类筛选区（可折叠：4 个大类 2x2 排 + 2 个高频箱子一行 + 说明）
   local ty1 = dy + NEAR.ticks_y
   if open_ticks then
     local tg = 6
-    local tw = math.floor((dw - 44 - tg) / 2)
-    -- 3 行 2 列：每行对应一个焦点行（2/3/4），上下键在行间走、左右键在列间走，和看到的 2x2 网格一致
+    local tw = math.floor((dw - 28 - tg) / 2)
     for ri, row in ipairs(NEAR.ticks_rows) do
       local row_y = ty1 + (ri - 1) * 32
       for ci, tk in ipairs(row) do
-        local tx = dx + 22 + (ci - 1) * (tw + tg)
+        local tx = dx + 14 + (ci - 1) * (tw + tg)
         local pref = tk.pref
         local label
-        if tk.bucket then
+        local max_lu = math.floor((tw - 40) / 6.8)
+        if tk.done_pref then
+          label = T("包含已完成")
+        elseif tk.bucket then
           local b = D.buckets[D.bindex[tk.bucket] or 0] or { name = tk.bucket }
-          label = truncate(LOC.L_bname(b), 12)
+          label = truncate(LOC.L_bname(b), (LOC.is_ru() and max_lu) or (is_en() and 13 or 8))
         else
           local g = D.groups[D.gindex[tk.group] or 0] or { name = tk.group }
-          label = truncate(LOC.L_gname(g), 12)
+          label = truncate(LOC.L_gname(g), (LOC.is_ru() and max_lu) or (is_en() and 13 or 8))
         end
         local hovt = hot(tx, row_y, tw, 26, function() ui.pick_focus = 1; ui.near_focus = 1 + ri; ui.near_col = ci; NEAR.activate() end)
         NEAR.tick(tx, row_y, tw, 26, label, S.prefs[pref] == true, on_near and ui.near_focus == 1 + ri and ui.near_col == ci, hovt)
       end
     end
-    txt(T("全图泛滥的箱子默认不找，免得刷屏"), dx + 22, ty1 + 96 + 2, 9.5, C.TEXT3, 0, FT.reg)
   else
-    -- 收起时只留一行摘要
-    local n_on = 0
-    for _, row in ipairs(NEAR.ticks_rows) do
-      for _, tk in ipairs(row) do if S.prefs[tk.pref] == true then n_on = n_on + 1 end end
-    end
-    txt(TF("筛选已收起 · 已选 %d 项", n_on), dx + 22, ty1 + 2, 10.5, C.TEXT3, 0, FT.reg)
+    txt(T("筛选已收起"), dx + 14, ty1 + 4, 10.5, C.TEXT3, 0, FT.reg)
   end
 
-  -- 列表：最近的 N 条
   local ly0 = dy + (open_ticks and NEAR.list_y0_ticks or NEAR.list_y0_fold)
   local base = NEAR.item_base()
+  solid(dx + 14, ly0 - 6, dw - 28, 1, 0xFFFFFF20, 0)
   if #NEAR.items == 0 then
     local et = NEAR.ok and T("附近没有符合条件的点位，多勾几个分类试试") or T("拿不到玩家位置：进入游戏世界后按刷新")
-    draw_para(et, dx + 22, ly0 + 10, dw - 44, nil, 11.5, C.TEXT3, FT.reg, 17)
+    draw_para(et, dx + 14, ly0 + 12, dw - 28, nil, 11.5, C.TEXT3, FT.reg, 17)
   end
   local rh = NEAR.row_h
   for i, it in ipairs(NEAR.items) do
@@ -4812,30 +5108,29 @@ local function draw_pick()
       ui.near_focus = row
       NEAR.set_dest(t)
     end)
-    if focused then
-      grad(dx + 10, yy, dw - 20, rh - 2, al(C.TEAL, 0x40), 0x8A3DC110, true, 8, 0)
-      outline(dx + 10, yy, dw - 20, rh - 2, al(C.TEAL, 0xD0), 8, 1.5)
-      solid(dx + 11, yy + 6, 3, rh - 14, C.TEAL, 1.5)
-    elseif hovr2 then
-      solid(dx + 10, yy, dw - 20, rh - 2, 0xFFFFFF1C, 8)
-    end
+    V.row(dx + 12, yy, dw - 24, rh - 2, focused, true, hovr2)
     local done = D.row_state(t)
-    txt(string.format("%2d", i), dx + 20, yy + 7, 10.5, C.TEXT3, 0, FT.num)
-    txt(done and "✓" or "○", dx + 40, yy + 6, 13, done and C.GREEN or C.TEXT3, 0, FT.bold)
+    if done and not focused then
+      solid(dx + 12, yy, dw - 24, rh - 2, 0xFFFFFF0F, 2)
+    end
+    local t_main = focused and C.INK or (done and 0xA8A6B4FF or C.TEXT)
+    local t_sub = focused and C.INK2 or C.TEXT2
     local dist = NEAR.dist(it.d)
     local is_active = (S.active == t.id)
-    local name_x = dx + 60 + (is_active and 46 or 0)
-    local name_w = (dx + dw - 14 - units(dist) * 11.5 - 10) - name_x
-    txt(truncate(LOC.L_tname(t), math.max(6, math.floor(name_w / 13))), name_x, yy + 7, 13, focused and C.CHAMP or (done and C.TEXT2 or C.TEXT), 0, FT.bold)
-    txt(dist, dx + dw - 14, yy + 8, 11.5, focused and C.WHITE or C.TEAL, 2, FT.num)
+    local done_pad = done and 15 or 0
+    local name_x = dx + 34 + done_pad + (is_active and 44 or 0)
+    local name_w = (dx + dw - 24 - V.real_w(dist, 10.5, FT.num) - 10) - name_x
+    txt(string.format("%2d", i), dx + 20, yy + 8, 10, t_sub, 0, FT.num)
+    if done then
+      V.check(dx + 34, yy + 10, 10, focused and C.INK or C.TEXT2, 1.7)
+    end
+    txt(truncate(LOC.L_tname(t), math.max(4, math.floor(name_w / 12))), name_x, yy + 7, 12, t_main, 0, focused and FT.bold or FT.reg)
+    txt(dist, dx + dw - 22, yy + 8, 10.5, focused and C.INK or C.PINK, 2, FT.num)
     if is_active then
-      solid(dx + 56, yy + 6, 44, 18, al(C.PINK, 0x38), 9)
-      outline(dx + 56, yy + 6, 44, 18, al(C.PINK, 0x99), 9, 1.0)
-      txt(T("目的地"), dx + 78, yy + 8, 9.5, C.CHAMP, 1, FT.bold)
+      txt(T("目的地"), dx + 34 + done_pad, yy + 8, 9.5, C.PINK, 0, FT.bold)
     end
   end
 
-  -- 右栏：选中项的详情卡（和分类列表共用）
   local dtx, dty, dtw, dth = NEAR.detail.x, NEAR.detail.y, NEAR.detail.w, NEAR.detail.h
   local focus_t = on_near and NEAR.focus_item() or nil
   if focus_t then NEAR.detail_id = focus_t.id end
@@ -4843,104 +5138,126 @@ local function draw_pick()
   if dt then
     draw_detail_card(dt, dtx, dty, dtw, dth, "radar")
   else
-    solid(dtx, dty, dtw, dth, C.CARD_DARK, 18)
-    outline(dtx, dty, dtw, dth, 0xFFFFFF1F, 18, 1.2)
-    txt(T("没有可显示的条目"), dtx + 26, dty + 150, 14, C.TEXT3, 0, FT.bold)
+    V.panel(dtx, dty, dtw, dth, 3)
+    txt(T("没有可显示的条目"), dtx + 24, dty + 24, 14, C.TEXT3, 0, FT.bold)
   end
 end
 
 local function draw_settings()
-  txt(T("设置"), X0, 116, 20, C.CHAMP, 0, FT.bold)
-  txt(T("显示偏好与进度管理"), X0, 148, 11.5, C.TEXT2, 0, FT.reg)
+  local set_title = T("设置")
+  txt(set_title, X0, 62, 20, C.WHITE, 0, FT.bold)
+  txt(T("显示偏好与进度管理"), X0 + V.real_w(set_title, 20, FT.bold) + 12, 67, 12, C.TEXT3, 0, FT.reg)
   local rows = settings_rows()
-  local x, y0, w = X0, 176, 620
+  local x, y0, w = X0, 100, 596
+  -- Measure wrapped subtitles at full inner width (controls sit on the title line so subs get w - 36).
+  local sub_size, line_step, min_h, base_h = 11, 14, 52, 38
+  local measured = nil
+  local total_h = 0
+  for attempt = 1, 3 do
+    measured = {}
+    total_h = 0
+    for i, r in ipairs(rows) do
+      if r.slider then
+        measured[i] = { h = 62 }
+        total_h = total_h + 62
+      else
+        local lines = V.wrap_px(r.sub or "", sub_size, FT.reg, w - 36)
+        local n = math.max(1, #lines)
+        local hh = math.max(min_h, base_h + n * line_step)
+        measured[i] = { h = hh, lines = lines }
+        total_h = total_h + hh
+      end
+    end
+    -- Keep every subtitle readable (no truncation); tighten spacing only if total exceeds space above footer
+    if total_h <= (DH - 38 - 12 - y0) then break end
+    sub_size = 10.5
+    line_step = 12.5
+    base_h = 34
+  end
   local yy = y0
   for i, row in ipairs(rows) do
-    local h = row.slider and 62 or 48
+    local m = measured[i] or { h = row.slider and 62 or 52, lines = {} }
+    local h = m.h
     local focused = (ui.settings_focus == i)
     local hov = hot(x, yy, w, h, function() ui.settings_focus = i; settings_activate() end)
-    if hov and not focused then outline(x, yy, w, h, al(C.PINK, 0x88), 13, 1.4) end
     if focused then
-      grad(x, yy, w, h, al(C.PINK, 0x4A), 0x8A3DC116, true, 13, 0)
-      outline(x, yy, w, h, al(C.PINK, 0xD8), 13, 1.8)
-      solid(x + 1, yy + 12, 3.5, h - 24, C.PINK, 2)
+      V.silver(x, yy, w, h - 4)
+    elseif hov then
+      solid(x, yy, w, h - 4, 0xFFFFFF0E, 0)
     else
-      solid(x, yy, w, h, 0xFFFFFF10, 13)
+      solid(x, yy + h - 5, w, 1, 0xFFFFFF18, 0)
     end
-    local tc = row.danger and C.RED or (focused and C.CHAMP or C.TEXT)
+    local tc = row.danger and (focused and C.INK or C.RED) or (focused and C.INK or C.WHITE)
+    local sub_c = focused and C.INK2 or C.TEXT3
     if row.slider then
-      -- 读秒时间条：5–60 秒，填充比例 + 白色滑块 + 左右端点刻度
       local secs = math.max(5, math.min(60, tonumber(S.prefs.auto_done_s) or 10))
-      txt(row.title, x + 22, yy + 7, 14.5, tc, 0, FT.bold)
-      txt(TF("%d 秒", secs), x + w - 22, yy + 8, 13.5, focused and C.CHAMP or C.TEXT, 2, FT.bold)
-      local bx, bw, by, bh = x + 22, w - 44, yy + 32, 10
-      solid(bx, by, bw, bh, 0xFFFFFF1F, bh / 2)
+      txt(row.title, x + 18, yy + 7, 14, tc, 0, FT.bold)
+      txt(TF("%d 秒", secs), x + w - 20, yy + 7, 13, focused and C.INK or C.WHITE, 2, FT.bold)
+      local bx, bw, by, bh = x + 18, w - 36, yy + 35, 5
+      solid(bx, by, bw, bh, focused and 0x14141A2E or 0xFFFFFF24, 0)
       local frac = (secs - 5) / 55
       local fw = math.max(bh, bw * frac)
-      grad(bx, by, fw, bh, C.PINK, C.ORANGE, true, bh / 2, 0)
-      local kx = bx + fw
-      solid(kx - 8, by + bh / 2 - 8, 16, 16, C.WHITE, 8)
-      outline(kx - 8, by + bh / 2 - 8, 16, 16, al(C.PINK, 0xD8), 8, 1.6)
-      txt(T("5 秒"), bx, by + bh + 2, 9.5, C.TEXT3, 0, FT.reg)
-      txt(T("60 秒"), bx + bw, by + bh + 2, 9.5, C.TEXT3, 2, FT.reg)
+      solid(bx, by, fw, bh, C.PINK, 0)
+      solid(bx + fw - 7, by - 6, 14, 16, C.WHITE, 2)
+      outline(bx + fw - 6.5, by - 5.5, 13, 15, C.PINK, 2, 1.2)
+      txt(T("5 秒"), bx, by + 11, 10, sub_c, 0, FT.reg)
+      txt(T("60 秒"), bx + bw, by + 11, 10, sub_c, 2, FT.reg)
     else
-    txt(row.title, x + 22, yy + 7, 14.5, tc, 0, FT.bold)
-    txt(row.sub, x + 22, yy + 30, 10.8, C.TEXT2, 0, FT.reg)
-    if row.lang then
-      local cur_lbl = (S.lang_mode == "zh") and "中文" or ((S.lang_mode == "en") and "English" or T("跟随系统"))
-      local lx, lw = x + w - 136, 112
-      solid(lx, yy + 14, lw, 24, al(C.TEAL, 0x2C), 12)
-      outline(lx, yy + 14, lw, 24, al(C.TEAL, 0x88), 12, 1.0)
-      txt("‹ " .. cur_lbl .. " ›", lx + lw / 2, yy + 19, 11.5, C.TEAL, 1, FT.bold)
-    elseif row.pref then
-      local on
-      if row.pref == "auto_done" then on = S.prefs[row.pref] == true else on = S.prefs[row.pref] ~= false end
-      txt(on and T("开") or T("关"), x + w - 96, yy + 18, 11.5, on and C.GREEN or C.TEXT3, 2, FT.bold)
-      local sx, sy = x + w - 82, yy + 14
-      if on then
-        grad(sx, sy, 48, 24, C.PINK, C.ORANGE, true, 12, 0)
-        solid(sx + 26, sy + 3, 18, 18, C.WHITE, 9)
-      else
-        solid(sx, sy, 48, 24, 0xFFFFFF33, 12)
-        solid(sx + 4, sy + 3, 18, 18, 0xD8D2E2, 9)
+      local right_reserved = (row.lang or row.scale or row.host) and 152 or (row.pref and 72 or 40)
+      local title_s = V.trunc_px(row.title, 14, FT.bold, w - 36 - right_reserved)
+      txt(title_s, x + 18, yy + 7, 14, tc, 0, FT.bold)
+      -- Full subtitle text, wrapped onto multiple lines (never ellipsis-truncated)
+      for li, ln in ipairs(m.lines or {}) do
+        txt(ln, x + 18, yy + 30 + (li - 1) * line_step, sub_size, sub_c, 0, FT.reg)
       end
-    elseif row.scale then
-      local lx, lw = x + w - 136, 112
-      solid(lx, yy + 14, lw, 24, al(C.TEAL, 0x2C), 12)
-      outline(lx, yy + 14, lw, 24, al(C.TEAL, 0x88), 12, 1.0)
-      txt("‹ " .. V.scale_pct() .. "% ›", lx + lw / 2, yy + 19, 11.5, C.TEAL, 1, FT.bold)
-    elseif row.host then
-      local lx, lw = x + w - 136, 112
-      solid(lx, yy + 14, lw, 24, al(C.TEAL, 0x2C), 12)
-      outline(lx, yy + 14, lw, 24, al(C.TEAL, 0x88), 12, 1.0)
-      txt("‹ " .. V.host_pct() .. "% ›", lx + lw / 2, yy + 19, 11.5, C.TEAL, 1, FT.bold)
-    else
-      txt("›", x + w - 26, yy + 12, 20, row.danger and al(C.RED, 0xDD) or C.TEXT3, 2, FT.bold)
+      if row.lang then
+        local cur_lbl = (S.lang_mode == "zh") and "中文" or ((S.lang_mode == "en") and "English" or ((S.lang_mode == "ru") and "Русский" or T("跟随系统")))
+        local lx, lw = x + w - 142, 124
+        solid(lx, yy + 2, lw, 26, focused and 0x14141A14 or 0xFFFFFF10, 3)
+        outline(lx + 0.5, yy + 2.5, lw - 1, 25, focused and 0x14141A50 or 0xFFFFFF30, 3, 1)
+        txt("‹  " .. cur_lbl .. "  ›", lx + lw / 2, yy + 8, 11.5, focused and C.INK or C.TEXT, 1, FT.bold)
+      elseif row.pref then
+        local on
+        if row.pref == "auto_done" then on = S.prefs[row.pref] == true else on = S.prefs[row.pref] ~= false end
+        local sx, sy, sw2, sh2 = x + w - 66, yy + 4, 42, 22
+        solid(sx, sy, sw2, sh2, on and C.PINK or (focused and 0x14141A2C or 0xFFFFFF24), 11)
+        solid(sx + (on and 23 or 3), sy + 3, 16, 16, C.WHITE, 8)
+      elseif row.scale then
+        local lx, lw = x + w - 142, 124
+        solid(lx, yy + 2, lw, 26, focused and 0x14141A14 or 0xFFFFFF10, 3)
+        outline(lx + 0.5, yy + 2.5, lw - 1, 25, focused and 0x14141A50 or 0xFFFFFF30, 3, 1)
+        txt("‹  " .. V.scale_pct() .. "%  ›", lx + lw / 2, yy + 8, 11.5, focused and C.INK or C.TEXT, 1, FT.bold)
+      elseif row.host then
+        local lx, lw = x + w - 142, 124
+        solid(lx, yy + 2, lw, 26, focused and 0x14141A14 or 0xFFFFFF10, 3)
+        outline(lx + 0.5, yy + 2.5, lw - 1, 25, focused and 0x14141A50 or 0xFFFFFF30, 3, 1)
+        txt("‹  " .. V.host_pct() .. "%  ›", lx + lw / 2, yy + 8, 11.5, focused and C.INK or C.TEXT, 1, FT.bold)
+      else
+        txt("›", x + w - 22, yy + 4, 18, focused and C.INK or C.TEXT3, 2, FT.bold)
+      end
     end
-    end
-    yy = yy + h + 6
+    yy = yy + h
   end
 
-  local dx, dy, dw, dh = 676, 176, 476, 430
-  solid(dx, dy, dw, dh, C.CARD_DARK, 18)
-  outline(dx, dy, dw, dh, 0xFFFFFF1F, 18, 1.2)
-  txt(T("完成统计"), dx + 24, dy + 18, 14, C.CHAMP, 0, FT.bold)
+  local dx, dy, dw, dh = 644, 100, 512, 450
+  V.panel(dx, dy, dw, dh, 3)
+  txt(T("完成统计"), dx + 24, dy + 20, 15, C.WHITE, 0, FT.bold)
   local pct = D.total > 0 and math.floor(D.total_done / D.total * 100 + 0.5) or 0
-  txt(TF("总进度 %s / %s（%d%%）", fmtnum(D.total_done), fmtnum(D.total), pct), dx + 24, dy + 46, 11.5, C.TEXT2, 0, FT.reg)
-  local yy = dy + 80
+  txt(TF("总进度 %s / %s（%d%%）", fmtnum(D.total_done), fmtnum(D.total), pct), dx + 24, dy + 46, 12, C.TEXT3, 0, FT.reg)
+  local yy2 = dy + 86
   for _, b in ipairs(D.buckets) do
-    local bc = BCOL[b.slug] or {}
     local total = D.btotal[b.slug] or 0
     local done = D.bdone[b.slug] or 0
-    txt(LOC.L_bname(b), dx + 24, yy, 12, C.TEXT, 0, FT.reg)
-    txt(string.format("%s / %s", fmtnum(done), fmtnum(total)), dx + dw - 24, yy, 11.5, C.GREEN, 2, FT.reg)
-    solid(dx + 24, yy + 20, dw - 48, 4, 0xFFFFFF26, 2)
+    txt(LOC.L_bname(b), dx + 24, yy2, 12.5, C.TEXT, 0, FT.reg)
+    txt(string.format("%s / %s", fmtnum(done), fmtnum(total)), dx + dw - 24, yy2, 12, C.TEXT2, 2, FT.num)
+    solid(dx + 24, yy2 + 22, dw - 48, 3, 0xFFFFFF1C, 0)
     local ratio = total > 0 and done / total or 0
-    if ratio > 0 then grad(dx + 24, yy + 20, math.max(3, (dw - 48) * ratio), 4, bc.c1 or C.PINK, bc.c2 or C.ORANGE, true, 2, 0) end
-    yy = yy + 44
+    if ratio > 0 then solid(dx + 24, yy2 + 22, math.max(4, (dw - 48) * ratio), 3, C.PINK, 0) end
+    yy2 = yy2 + 56
   end
+  solid(dx + 24, dy + dh - 72, dw - 48, 1, 0xFFFFFF1A, 0)
   draw_para(T("进度存在模组目录的 progress.json，和游戏存档无关；换设备前先备份这个文件。"),
-    dx + 24, dy + dh - 58, dw - 48, dy + dh - 8, 10.5, C.TEXT3, FT.reg, 16)
+    dx + 24, dy + dh - 58, dw - 48, dy + dh - 8, 11, C.TEXT3, FT.reg, 16)
 end
 
 -- ================= 目的地悬浮条（面板关着时画在屏幕上方） =================
@@ -4977,7 +5294,17 @@ function HUD.capsule(pts, x1, y1, x2, y2, r, asp, ox, oy)
     push(x1 + math.cos(a) * r, y1 + math.sin(a) * r)
   end
 end
--- 0xRRGGBBAA 颜色按 t（0..1）线性插值，用来做进度条从粉到柠檬的过渡
+-- 原生测宽（跟绘制同字号，返回面板设计像素宽度）
+function HUD.tw(str, size, font)
+  if not str or str == "" then return 0 end
+  if vh.text_width then
+    local ok, w = pcall(vh.text_width, str, size * V.k / V.sh, font)
+    if not ok then ok, w = pcall(vh.text_width, str, size * V.k / V.sh) end
+    if ok and type(w) == "number" and w > 0 then return w * V.sw / V.k end
+  end
+  return units(str) * size
+end
+-- 0xRRGGBBAA 颜色按 t（0..1）线性插值（保留兼容）
 function HUD.mixcol(c1, c2, t)
   local r1, g1, b1 = (c1 // 16777216) % 256, (c1 // 65536) % 256, (c1 // 256) % 256
   local r2, g2, b2 = (c2 // 16777216) % 256, (c2 // 65536) % 256, (c2 // 256) % 256
@@ -5001,17 +5328,18 @@ end
 function HUD.finish(t, now)
   local H = V.host or 1
   local r = (HUD.text ~= "" and HUD.last_rect) or { x = 0.5 / H - 0.15, y = 0.02 / H, w = 0.3, h = 0.04 }
-  HUD.burst = { at = now, x = r.x, y = r.y, w = r.w, h = r.h }
+  HUD.burst = { at = now, x = r.x, y = r.y, w = r.w, h = r.h, check = true,
+    name = (HUD.name ~= "" and HUD.name or LOC.L_tname(t)), dist = HUD.dist_s }
   HUD.prog_id, HUD.prog_at, HUD.progress = nil, nil, 0
   local nm = LOC.L_tname(t)
   toggle_done(t)
-  S.active = nil
-  save_state()
-  clear_waypoint_and_marker()
+  -- 自动完成后不取消目的地：导航点和地图标记都保留，由玩家自己取消（jav 2027-01-01）。
+  -- 清掉「到达」计时：结算动画放完后 HUD 条按普通规则重新显示「已到达」10 秒再收起（见 HUD.tick）
+  HUD.arrived_at, HUD.arrived_id = nil, nil
   HUD.text = ""
-  local msg = TF("已到达，自动标记完成：%s", nm)
+  HUD.name, HUD.dist_s = "", ""
+  local msg = TF("已标记完成：%s", nm)
   notice(msg)
-  pcall(vh.notify, msg)
 end
 function HUD.tick()
   local now = NEAR.now()
@@ -5047,18 +5375,34 @@ function HUD.tick()
   end
   local dx, dy = t.x - x, t.y - y
   local d = math.sqrt(dx * dx + dy * dy)
+  local was_arr = HUD.arrived
   HUD.arrived = (d < HUD.ARRIVE_M)
+  if HUD.arrived and not was_arr then HUD.arrive_pulse_at = now end
+  -- 结算动画（自动完成的「✓ 已完成」胶囊）播放期间不画 HUD 条，避免重叠；动画放完再从那一刻起算「到达」10 秒
+  local burst_on = HUD.burst ~= nil and HUD.burst.check ~= false
   -- 记下这次「到达」从什么时候开始（换目的地或离开 30 米就重新计）
   if HUD.arrived then
-    if HUD.arrived_id ~= t.id or not HUD.arrived_at then HUD.arrived_id, HUD.arrived_at = t.id, now end
+    if not burst_on and (HUD.arrived_id ~= t.id or not HUD.arrived_at) then HUD.arrived_id, HUD.arrived_at = t.id, now end
   else
     HUD.arrived_id, HUD.arrived_at = nil, nil
   end
-  local name = truncate(LOC.L_tname(t), 26)
-  if want_hud then
-    HUD.text = TF("当前目的地：%s", name) .. "  ·  " .. (HUD.arrived and T("已到达") or NEAR.dist(d))
+  if want_hud and not burst_on then
+    local name = truncate(LOC.L_tname(t), LOC.is_ru() and 80 or 26)
+    HUD.name = name
+    if HUD.prog_id and HUD.prog_at then
+      -- 读秒期间右侧显示剩余秒数（整数秒向上取整，精确到 0.5 秒用一位小数）
+      local rem = math.max(0, (HUD.auto_ms() - (now - HUD.prog_at)) / 1000)
+      HUD.dist_s = string.format(LOC.is_ru() and "%.1f с" or (is_en() and "%.1f s" or "%.1f 秒"), math.ceil(rem * 2) / 2)
+    elseif HUD.arrived then
+      HUD.dist_s = T("已到达")
+    else
+      HUD.dist_s = NEAR.dist(d)
+    end
+    if HUD.text == "" then HUD.appear_at = now end
+    HUD.text = name .. "|" .. HUD.dist_s
   else
     HUD.text = ""
+    HUD.name, HUD.dist_s = "", ""
     HUD.last_rect = nil
   end
   -- 到达自动标记完成：20 米内连续停留 8 秒；进度条按帧在 HUD.draw 里画
@@ -5074,18 +5418,61 @@ function HUD.tick()
     -- 收起时在 HUD 原地放一圈小星星烟花（不放 √）
     if HUD.text ~= "" and HUD.last_rect then
       local lr = HUD.last_rect
-      HUD.burst = { at = now, x = lr.x, y = lr.y, w = lr.w, h = lr.h, check = false }
+      HUD.burst = { at = now, x = lr.x, y = lr.y, w = lr.w, h = lr.h, check = false, name = HUD.name, dist = HUD.dist_s }
     end
     HUD.text = ""
+    HUD.name, HUD.dist_s = "", ""
     HUD.last_rect = nil
   end
 end
+function HUD.check_screen(x, y, size_y, thick, col, asp)
+  -- x,y = top-left in screen-normalized coords; size_y in vertical screen fraction; asp = sh/sw for square pixels
+  vh.draw.line(x + size_y * 0.16 * asp, y + size_y * 0.55, x + size_y * 0.40 * asp, y + size_y * 0.80, thick, col)
+  vh.draw.line(x + size_y * 0.40 * asp, y + size_y * 0.80, x + size_y * 0.85 * asp, y + size_y * 0.22, thick, col)
+end
+
+function HUD.check_progress(cx, cy, size, thick, col, p, asp)
+  -- 描边式对勾（圆头圆角）：p 从 0 到 1 先画短撇再画长捺（各带 ease-out）。cx/cy = 外框中心，size = 外框边长（竖直方向屏幕占比），x 方向乘 asp 保持方形
+  -- vh.draw.line 是平头线，两条线在拐角处会缺一个楔形，所以起点、拐点、笔尖各补一个小圆（HUD.disc）
+  p = math.max(0, math.min(1, p or 0))
+  if p <= 0 then return end
+  local function eo(t) return 1 - (1 - t) ^ 3 end
+  local s1 = eo(math.min(1, p / 0.42))
+  local s2 = eo(math.max(0, (p - 0.42) / 0.58))
+  local ax, ay = cx - 0.35 * size * asp, cy + 0.05 * size
+  local bx, by = cx - 0.10 * size * asp, cy + 0.30 * size
+  local dx, dy = cx + 0.36 * size * asp, cy - 0.28 * size
+  local r = thick * 0.5
+  HUD.disc(ax, ay, r, asp, col)
+  if s1 > 0 then
+    local ex1, ey1 = ax + (bx - ax) * s1, ay + (by - ay) * s1
+    vh.draw.line(ax, ay, ex1, ey1, thick, col)
+    HUD.disc(ex1, ey1, r, asp, col)
+  end
+  if s2 > 0 then
+    HUD.disc(bx, by, r, asp, col)
+    local ex2, ey2 = bx + (dx - bx) * s2, by + (dy - by) * s2
+    vh.draw.line(bx, by, ex2, ey2, thick, col)
+    HUD.disc(ex2, ey2, r, asp, col)
+  end
+end
+
+function HUD.disc(px, py, r, asp, col)
+  -- 小圆（x 方向乘 asp 保持正圆），12 边形近似
+  local pts = {}
+  for i = 0, 11 do
+    local a = i * math.pi / 6
+    pts[#pts + 1] = px + math.cos(a) * r * asp
+    pts[#pts + 1] = py + math.sin(a) * r
+  end
+  vh.draw.poly(pts, col)
+end
+
 function HUD.draw()
   ensure_fonts()
   local ok, sw, sh = pcall(vh.screen)
   if not ok or not sw or not sh or sw <= 0 or sh <= 0 then sw, sh = 1920, 1080 end
   local H = V.host or 1
-  -- 按 100% 面板的设计比例量出归一化尺寸（高低分屏观感一致），再除宿主系数 H
   local k0 = math.min(sw * 0.90 / DW, sh * 0.88 / DH)
   local ux = k0 / sw / H
   local uy = k0 / sh / H
@@ -5093,186 +5480,265 @@ function HUD.draw()
   local now = 0
   do local ok2, t2 = pcall(vh.ticks); if ok2 and type(t2) == "number" then now = t2 end end
 
-  if HUD.text ~= "" then
-    local fs_px = 13
-    local w = (units(HUD.text) * fs_px + 34) * ux
-    local h = 30 * uy
-    local x = 0.5 / H - w / 2
-    local y = 14 * uy
-    local r = 15 * uy
-    -- 进度按帧用当前时间直接算（HUD.tick 每 300ms 才更新一次状态，拿它画会一格一格跳）
-    local prog = 0
-    if HUD.prog_id and HUD.prog_at then
-      prog = math.max(0, math.min(1, (now - HUD.prog_at) / HUD.auto_ms()))
-    elseif (HUD.progress or 0) > 0 then
-      prog = math.max(0, math.min(1, HUD.progress))
+  -- 测宽（返回设计像素宽）
+  local function tw_design(s, fs, font)
+    if not s or s == "" then return 0 end
+    local fnt = font or FT.bold
+    local est = units(s) * fs
+    if vh.text_width then
+      local okw, w = pcall(vh.text_width, s, fs * uy, fnt)
+      if not okw then okw, w = pcall(vh.text_width, s, fs * uy) end
+      if not okw then okw, w = pcall(vh.text_width, s, fs) end
+      if okw and type(w) == "number" and w > 0 then
+        local nw = w / ux
+        return (nw > est) and nw or est
+      end
     end
-    local filling = prog > 0
-    -- 自动完成进度 = 药丸底色从左到右填充（不再单画一根条，免得压住文字）：
-    -- 底是深色玻璃；填充是同色系 粉→洋红 的低透明渐变，圆角跟着药丸走；前沿一条细亮线，满格时淡出。
-    -- 填充期间不切绿色「已到达」样式（绿字/绿框会和填充色打架），文字保持香槟色压在最上层。
-    vh.draw.gradient(x, y, w, h, al(C.PINK, filling and 0x28 or 0x34), 0x1A1030E6, true, r, 0)
-    if filling then
+    return est
+  end
+
+  -- Pixel-accurate truncation by measured bold width, never cutting mid-UTF-8 char
+  local function fit_hud_name(str, max_w_design)
+    str = tostring(str or "")
+    if max_w_design <= 8 then return "" end
+    if tw_design(str, 13, FT.bold) <= max_w_design then return str end
+    local n = utf8.len(str) or 1
+    local lo, hi = 0, n
+    while lo < hi do
+      local mid = math.floor((lo + hi + 1) / 2)
+      local off = utf8.offset(str, mid + 1)
+      local cut = off and str:sub(1, off - 1) or ""
+      if tw_design(cut .. "…", 13, FT.bold) <= (max_w_design - 6) then lo = mid else hi = mid - 1 end
+    end
+    local off = utf8.offset(str, lo + 1)
+    local cut = off and str:sub(1, off - 1) or ""
+    return cut .. "…"
+  end
+
+  -- 胶囊/圆角卡片底部细进度条专用：圆角矩形裁剪填充
+  local function draw_bar_body(x, y, w, h, name_s, dist_s, arrived, prog, alpha, flash, border_boost)
+    alpha = math.max(0, math.min(1, alpha or 1))
+    flash = math.max(0, math.min(1, flash or 0))
+    local r = h * 0.11
+    -- base card: #161620 with ~236 alpha scaled by alpha, or white when flash
+    if flash > 0.05 then
+      local bgc = 0xF8F8FB00 + math.floor(240 * alpha * flash + 20 * alpha * (1 - flash))
+      vh.draw.gradient(x, y, w, h, bgc, bgc, false, r, 0)
+    else
+      local bgc = 0x16162000 + math.floor(236 * alpha)
+      vh.draw.gradient(x, y, w, h, bgc, bgc, false, r, 0)
+    end
+    -- 1px hairline border (brightens on arrive pulse)
+    local ba = 0.16 * alpha + 0.55 * border_boost * alpha
+    local bc = (flash > 0.2) and (0x14141A00 + math.floor(60 * alpha)) or (0xFFFFFF00 + math.floor(255 * math.min(1, ba)))
+    local bth = 1.2 * uy
+    vh.draw.gradient(x + bth * 0.5, y + bth * 0.5, w - bth, h - bth, bc, bc, false, r, bth)
+
+    -- soft pink fill during progress (clipped to bar width so left corners stay exact)
+    if prog > 0 then
       local fw = w * prog
-      -- 填充形状 = 整颗药丸被竖线 x+fw 裁出来的部分：先把绘制区裁到 [x, x+fw]，再在裁区里画整颗药丸大小的圆角填充，
-      -- 这样左端圆角永远和 HUD 边框完全重合，进度再小也不会鼓出 HUD 框（不再用窄圆角矩形，避免圆角半径大于半宽时外溢）
-      if fw >= 0.5 * ux then
+      if fw > 1 then
         vh.draw.clip(x, y, fw, h)
-        vh.draw.gradient(x, y, w, h, al(C.PINK, 0x66), al(C.MAGENTA, 0x3C), true, r, 0)
-        -- 前沿亮线：贴在裁切边上，竖向范围跟着药丸左端圆角收进去，不超出 HUD
-        local edge = math.min(1, (1 - prog) * 14)
-        if edge > 0.03 then
-          local inset = 0
-          if fw < r then
-            local dd = r - fw
-            inset = r - math.sqrt(math.max(0, r * r - dd * dd))
-          end
-          local ew = math.min(2.4 * ux, fw)
-          vh.draw.gradient(x + fw - ew, y + inset + 1.5 * uy, ew, h - 2 * inset - 3 * uy, al(C.CHAMP, math.floor(0xD0 * edge)), al(C.PINK, math.floor(0x30 * edge)), false, ew / 2, 0)
-        end
+        local pf = 0xFD5C8800 + math.floor(72 * alpha)
+        vh.draw.gradient(x, y, w, h, pf, pf, false, r, 0)
         vh.draw.clip()
       end
     end
-    local line_c, dot, txt_c
-    if filling then
-      line_c, dot, txt_c = al(C.PINK, 0xCC), C.PINK, C.CHAMP
-    elseif HUD.arrived and S.prefs.auto_done ~= true then
-      line_c, dot, txt_c = al(C.GREEN, 0xD0), C.GREEN, C.GREEN
-    else
-      line_c, dot, txt_c = al(C.PINK, 0x90), C.PINK, C.CHAMP
+
+    -- left 3px pink accent bar (matches panel V.panel/list accent)
+    if flash < 0.2 then
+      local ac = 0xFD5C8800 + math.floor(255 * alpha)
+      vh.draw.gradient(x + 3 * ux, y + 7 * uy, 2.6 * ux, h - 14 * uy, ac, ac, false, 1.2 * uy, 0)
     end
-    vh.draw.gradient(x, y, w, h, line_c, line_c, false, r, 1.2 * uy)
-    vh.draw.gradient(x + 12 * ux, y + 10 * uy, 10 * ux, 10 * uy, dot, dot, false, 5 * uy, 0)
-    vh.draw.text(HUD.text, x + w / 2 + 5 * ux, y + 7 * uy, fs_px * uy, txt_c, 1, FT.bold)
-    HUD.last_rect = { x = x, y = y, w = w, h = h }
+
+    -- bottom 3px solid pink progress line (only pink bar, no white track line clutter)
+    if prog > 0 then
+      local lx1, lx2 = x + 7 * ux, x + w - 7 * ux
+      local p_end = lx1 + (lx2 - lx1) * prog
+      if p_end > lx1 + 0.5 * ux then
+        local pc = 0xFD5C8800 + math.floor(255 * alpha)
+        vh.draw.gradient(lx1, y + h - 3.4 * uy, p_end - lx1, 2.8 * uy, pc, pc, false, 1.2 * uy, 0)
+      end
+    end
+
+    -- texts (exact left-aligned positions computed from measured widths so nothing shifts off-center)
+    local name_c = (flash > 0.2) and (0x14141A00 + math.floor(255 * alpha)) or (0xF8F8FB00 + math.floor(255 * alpha))
+    local dist_c = (flash > 0.2) and (0x14141A00 + math.floor(255 * alpha))
+        or ((arrived and (0xF8F8FB00 + math.floor(255 * alpha))) or (0xFD5C8800 + math.floor(255 * alpha)))
+    local sep_c = (flash > 0.2) and (0x14141A00 + math.floor(90 * alpha)) or (0xFFFFFF00 + math.floor(48 * alpha))
+    local fs = 13
+    local tx = x + 15 * ux
+    local ty = y + (h - fs * uy) / 2 - 1.2 * uy
+    local w_dist = tw_design(dist_s, fs, FT.bold)
+    local dx = x + w - (16 * ux + w_dist * ux)
+    local sx = dx - 12 * ux
+    vh.draw.text(name_s, tx, ty, fs * uy, name_c, 0, FT.bold)
+    vh.draw.line(sx, y + 10 * uy, sx, y + h - 10 * uy, 1 * uy, sep_c)
+    vh.draw.text(dist_s, dx, ty + 0.3 * uy, fs * uy, dist_c, 0, FT.bold)
   end
 
-  -- 完成特效：在 HUD 原地气泡破掉 + 同一位置弹出 √（白填黑描，对齐 GTA6 任务完成勾）
+  if HUD.text ~= "" then
+    local name_s = HUD.name or ""
+    local dist_s = HUD.dist_s or ""
+    if name_s == "" then
+      -- fallback parse (e.g. hot reload from older state)
+      local a, b = HUD.text:match("^(.-)|(.*)$")
+      name_s, dist_s = a or HUD.text, b or ""
+    end
+    -- countdown remaining seconds refreshed smoothly each frame
+    local prog = 0
+    if HUD.prog_id and HUD.prog_at then
+      prog = math.max(0, math.min(1, (now - HUD.prog_at) / HUD.auto_ms()))
+      local rem = math.max(0, (HUD.auto_ms() - (now - HUD.prog_at)) / 1000)
+      dist_s = string.format(LOC.is_ru() and "%.1f с" or (is_en() and "%.1f s" or "%.1f 秒"), math.ceil(rem * 2) / 2)
+      HUD.dist_s = dist_s
+    end
+
+    -- Appear animation: 0..140ms fade in + slide down 6px from above
+    local age_in = now - (HUD.appear_at or -1e9)
+    local alpha = 1.0
+    local y_slide = 0
+    if age_in >= 0 and age_in < 140 then
+      local t = age_in / 140
+      alpha = t
+      y_slide = -6 * (1 - t) * (1 - t)
+    end
+
+    -- Arrive pulse: first 500ms after entering 30m border glows gently
+    local pulse_age = now - (HUD.arrive_pulse_at or -1e9)
+    local border_boost = 0
+    if pulse_age >= 0 and pulse_age < 500 then
+      border_boost = 1 - pulse_age / 500
+    end
+
+    local h = 36 * uy
+    local w_dist = tw_design(dist_s, 13, FT.bold)
+    local w_name = tw_design(name_s, 13, FT.bold)
+    local max_w_frac = 0.72 / H
+    local w = (15 + w_name + 24 + 1 + 12 + w_dist + 16) * ux
+    w = math.min(w, max_w_frac)
+    -- Remaining room for the destination name (subtract left pad 15, sep gaps 12+1+12, dist width, right pad 16)
+    local avail_name_px = (w / ux) - (15 + 12 + 1 + 12 + w_dist + 16)
+    name_s = fit_hud_name(name_s, avail_name_px)
+    HUD.name = name_s
+    local x = 0.5 / H - w / 2
+    local y = (14 + y_slide) * uy
+    draw_bar_body(x, y, w, h, name_s, dist_s, HUD.arrived, prog, alpha, 0, border_boost)
+    HUD.last_rect = { x = x, y = y, w = w, h = h, name = name_s, dist = dist_s }
+  else
+    HUD.last_rect = nil
+  end
+
+  -- 结算 / 自动收起动画：自动收起 = 原条缩小淡出；自动完成 = 方案一（HUD 条自己变成完成态），都不画星星/圆章
   local b = HUD.burst
   if b then
     local age = now - b.at
-    if age < 0 or age > 2000 then
+    local dur = (b.check ~= false) and 1750 or 520
+    if age < 0 or age > dur then
       HUD.burst = nil
     else
-      local bw2, bh2 = b.w or 0.3, b.h or 0.04
-      local cx, cy = b.x + bw2 / 2, b.y + bh2 / 2
-      -- 1) 气泡本体：破之前先鼓一下、泛白（0–170ms）
-      if age < 170 then
-        local t = age / 170
-        local gx, gy = 5 * ux * t, 3.5 * uy * t
-        vh.draw.gradient(b.x - gx, b.y - gy, bw2 + gx * 2, bh2 + gy * 2, al(C.WHITE, math.floor(0x70 * (1 - t))), al(C.PINK, math.floor(0x3C * (1 - t))), true, bh2 / 2 + gy, 1.6 * uy)
-      end
-      -- 2) 药丸形水圈：沿着 HUD 的轮廓向外扩一圈再消失（0–430ms）
-      do
-        local t = math.max(0, math.min(1, age / 430))
-        if t < 1 then
-          local gx, gy = 28 * ux * t, 15 * uy * t
-          local aa = math.floor(0xD0 * (1 - t) * (1 - t))
-          vh.draw.gradient(b.x - gx, b.y - gy, bw2 + gx * 2, bh2 + gy * 2, al(C.PINK, aa), al(C.CHAMP, aa), true, bh2 / 2 + gy, (2.4 - 1.3 * t) * uy)
+      local bw2, bh2 = b.w or 0.24, b.h or 0.03
+      local cx = b.x + bw2 / 2
+      local cy = b.y + bh2 / 2
+
+      if b.check == false then
+        -- Simple clean shrink-and-fade for 10s auto-hide (no badge)
+        local t = math.min(1, age / dur)
+        local sc = 1 - 0.12 * t * t
+        local a = 1 - t * t
+        local w, h = bw2 * sc, bh2 * sc
+        local x, y = cx - w / 2, cy - h / 2 - 4 * uy * t
+        if b.name and b.name ~= "" then
+          local bgc = 0x16162000 + math.floor(236 * a)
+          vh.draw.gradient(x, y, w, h, bgc, bgc, false, h * 0.11, 0)
+          local ac = 0xFD5C8800 + math.floor(255 * a)
+          vh.draw.gradient(x + 3 * ux, y + 7 * uy * sc, 2.5 * ux, h - 14 * uy * sc, ac, ac, false, 1 * uy, 0)
+          vh.draw.text(b.name, x + 15 * ux, y + h * 0.23, 13 * uy * (1 - 0.2 * t), 0xF8F8FB00 + math.floor(255 * a), 0, FT.bold)
         end
-      end
-      -- 3) 圆形水波：从中心扩散的两圈（0–640ms）
-      for k = 1, 2 do
-        local dur = 460 + (k - 1) * 140
-        local tt = math.max(0, math.min(1, (age - (k - 1) * 80) / dur))
-        if tt > 0 and tt < 1 then
-          local rr = (9 + 50 * tt) * uy
-          local aa = math.floor(0xBE * (1 - tt) * (1 - tt))
-          local col = (k == 1) and C.PINK or C.WHITE
-          vh.draw.gradient(cx - rr * asp, cy - rr, 2 * rr * asp, 2 * rr, al(col, aa), al(col, aa), false, rr, (1.5 - 0.5 * (k - 1)) * uy)
+      else
+        -- 方案一（2026-12-31 jav 拍板）：HUD 条自己变成完成态。文字淡出 → 白勾在条正中一笔画出 + 条内粉色柔光 → 整条向中线收拢，勾滑到「勾 + 已完成」这一组、整组居中 → 全清晰停留后上浮淡出
+        local function eo3(t) t = math.max(0, math.min(1, t)); return 1 - (1 - t) ^ 3 end
+        local function eio(t) t = math.max(0, math.min(1, t)); return t < 0.5 and 4 * t * t * t or 1 - ((-2 * t + 2) ^ 3) / 2 end
+        local function c01(t) return math.max(0, math.min(1, t)) end
+        local function lerp(a, b, t) return a + (b - a) * t end
+        local function mixc(c1, c2, t)
+          -- 0xRRGGBBAA 按通道插值，只返回 RGB（alpha 由调用方按亮度另算）
+          local r = math.floor(lerp(math.floor(c1 / 0x1000000) % 0x100, math.floor(c2 / 0x1000000) % 0x100, t))
+          local g = math.floor(lerp(math.floor(c1 / 0x10000) % 0x100, math.floor(c2 / 0x10000) % 0x100, t))
+          local b = math.floor(lerp(math.floor(c1 / 0x100) % 0x100, math.floor(c2 / 0x100) % 0x100, t))
+          return r * 0x1000000 + g * 0x10000 + b * 0x100
         end
-      end
-      -- 4) 小水花：从 HUD 上下沿和左右两端溅出去的小水珠（带重力、淡出，0–780ms）
-      local td = math.min(1, age / 780)
-      if td < 1 then
-        for i = 1, 12 do
-          local px0, py0, vx, vy
-          if i <= 3 then
-            px0, py0 = b.x + bw2 * (0.16 + 0.09 * i), b.y
-            vx, vy = -0.010 + 0.011 * i, -0.030 - 0.008 * (i % 2)
-          elseif i <= 6 then
-            px0, py0 = b.x + bw2 * (0.60 + 0.09 * (i - 3)), b.y + bh2
-            vx, vy = -0.004 + 0.009 * (i - 3), 0.022 + 0.007 * (i % 2)
-          elseif i <= 9 then
-            px0, py0 = b.x, b.y + bh2 * (0.28 + 0.2 * (i - 6))
-            vx, vy = -0.030 - 0.010 * (i % 2), -0.014 + 0.010 * (i - 6)
-          else
-            px0, py0 = b.x + bw2, b.y + bh2 * (0.28 + 0.2 * (i - 9))
-            vx, vy = 0.030 + 0.010 * (i % 2), -0.014 + 0.010 * (i - 9)
+        local out = eio((age - 1500) / 250)
+        local alpha = 1 - out
+        local y = b.y - 4 * uy * out
+        local h = bh2 * (1 - 0.04 * out)
+        -- 「勾 + 已完成」整组在胶囊里居中：左右各留 22 设计像素
+        local cw = 16
+        local group_w = (cw + 9 + tw_design(T("已完成"), 13)) * ux
+        local pill_w = (44 + cw + 9 + tw_design(T("已完成"), 13)) * ux
+        local w = lerp(bw2, pill_w, eio((age - 330) / 290))
+        local x = cx - w / 2
+        local cy = y + h / 2
+        local r = h * 0.11
+        -- 边框：白 0.16 → 粉 0.95 闪一下（0~120ms）→ 回落到粉 0.55（胶囊态）
+        local bp = age < 120 and lerp(0.16, 0.95, age / 120) or lerp(0.95, 0.55, eio((age - 120) / 300))
+        local wash = 0.12 * c01((age - 470) / 140)
+        local fill = 1 - c01((age - 100) / 160)
+        local bgc = 0x16162000 + math.floor(236 * alpha)
+        vh.draw.gradient(x, y, w, h, bgc, bgc, false, r, 0)
+        if wash > 0 then
+          local wc = 0xFD5C8800 + math.floor(255 * wash * alpha)
+          vh.draw.gradient(x, y, w, h, wc, wc, false, r, 0)
+        end
+        if fill > 0 then
+          vh.draw.clip(x, y, w, h)
+          local pf = 0xFD5C8800 + math.floor(72 * fill * alpha)
+          vh.draw.gradient(x, y, w, h, pf, pf, false, r, 0)
+          vh.draw.clip()
+        end
+        local bc = mixc(0xFFFFFF00, 0xFD5C8800, bp) + math.floor(255 * lerp(0.16, 0.95, bp) * alpha)
+        local bth = 1.2 * uy
+        vh.draw.gradient(x + bth * 0.5, y + bth * 0.5, w - bth, h - bth, bc, bc, false, r, bth)
+        local ac = 0xFD5C8800 + math.floor(255 * alpha)
+        local acc_a = 1 - c01((age - 330) / 200)   -- 左侧粉竖条随收拢淡出：胶囊态只留底线和居中的勾 + 文字
+        if acc_a > 0 then
+          local acc = 0xFD5C8800 + math.floor(255 * alpha * acc_a)
+          vh.draw.gradient(x + 3 * ux, y + 7 * uy, 2.6 * ux, h - 14 * uy, acc, acc, false, 1.2 * uy, 0)
+        end
+        vh.draw.gradient(x + 7 * ux, y + h - 3.4 * uy, w - 14 * ux, 2.8 * uy, ac, ac, false, 1.2 * uy, 0)
+        -- 0~140ms：原文字淡出（位置与倒计时条完全一致，不跳）
+        local ta = alpha * (1 - c01(age / 140))
+        if ta > 0 and b.name and b.name ~= "" then
+          local fs = 13
+          local tx = x + 15 * ux
+          local ty = y + (h - fs * uy) / 2 - 1.2 * uy
+          local sx = tx + tw_design(b.name, fs, FT.bold) * ux + 12 * ux
+          local tc = 0xF8F8FB00 + math.floor(255 * ta)
+          vh.draw.text(b.name, tx, ty, fs * uy, tc, 0, FT.bold)
+          vh.draw.line(sx, y + 10 * uy, sx, y + h - 10 * uy, 1 * uy, 0xFFFFFF00 + math.floor(48 * ta))
+          if b.dist and b.dist ~= "" then
+            vh.draw.text(b.dist, sx + 12 * ux, ty + 0.3 * uy, fs * uy, 0xFD5C8800 + math.floor(255 * ta), 0, FT.bold)
           end
-          local e = 1 - (1 - td) * (1 - td)
-          local px = px0 + vx * e * 1.7
-          local py = py0 + vy * e + 0.026 * td * td
-          local rr = (1.5 + (i % 3) * 0.7) * uy * (1 - 0.45 * td)
-          local aa = math.floor(0xE8 * (1 - td) * (1 - td))
-          local col = (i % 3 == 0) and C.CHAMP or ((i % 3 == 1) and C.PINK or C.WHITE)
-          vh.draw.gradient(px - rr * asp, py - rr, 2 * rr * asp, 2 * rr, al(col, aa), al(col, aa), false, rr, 0)
         end
-      end
-      -- 5) 小星星烟花：从 HUD 中心向外散开、边飞边淡，0.58 秒内全部消失（完成结算和 HUD 自动收起时都放）
-      local t0 = 60
-      local base = 25 * uy
-      local cyc = cy + 0.08 * base
-      if age >= t0 then
-        local ts = (age - t0) / 520
-        if ts < 1 then
-          local e = 1 - (1 - ts) * (1 - ts)
-          for i = 1, 14 do
-            local ang = (i - 1) * (math.pi * 2 / 14) + 0.35 + (i % 3) * 0.11
-            local spd = (i % 2 == 0) and 1.30 or 0.98
-            local d0 = 0.30 * base
-            local d1 = spd * base * (1.05 + 0.22 * (i % 3))
-            local px = cx + math.cos(ang) * (d0 + (d1 - d0) * e) * asp
-            local py = cyc + math.sin(ang) * (d0 + (d1 - d0) * e) + 0.20 * base * ts * ts
-            local rr = base * (0.125 - 0.07 * ts) * ((i % 3 == 0) and 1.3 or 0.85)
-            local sa = math.floor(0xE8 * (1 - ts) * (1 - ts))
-            if sa > 4 then
-              vh.draw.poly(HUD.star(px, py, rr, asp, ts * 1.5 + i * 0.7), al((i % 4 == 0) and C.CHAMP or C.WHITE, sa))
-            end
-          end
+        -- 150~490ms：条内粉色柔光，中间最亮向两侧渐隐（横向渐变，裁在条内）
+        local g = eo3((age - 150) / 120) * (1 - c01((age - 290) / 200))
+        if g > 0 then
+          local half = w / 2
+          local ga = math.floor(30 * g * alpha)
+          vh.draw.clip(x, y, w, h)
+          vh.draw.gradient(x, y, half, h, 0xFD5C8800, 0xFD5C8800 + ga, true, 0, 0)
+          vh.draw.gradient(x + half, y, w - half, h, 0xFD5C8800 + ga, 0xFD5C8800, true, 0, 0)
+          vh.draw.clip()
         end
-      end
-      -- 6) √：只在「到达自动标记完成」结算时弹出（过冲 → 停留 → 放大淡出）；HUD 到达后自动收起只放星星，不弹 √
-      if b.check ~= false and age >= t0 then
-        local tin = math.min(1, (age - t0) / 300)
-        local c1, c3 = 1.70158, 2.70158
-        local back = 1 + c3 * ((tin - 1) ^ 3) + c1 * ((tin - 1) ^ 2)
-        local sc, alpha = math.max(0.05, back), 1
-        if age < t0 + 110 then alpha = (age - t0) / 110 end
-        local hold_end = 1250
-        if age > hold_end then
-          local to = math.min(1, (age - hold_end) / 420)
-          sc = sc * (1 + 0.3 * to)
-          alpha = 1 - to
-        else
-          sc = sc * (1 + 0.025 * math.sin((age - t0) / 140))
-        end
-        alpha = math.max(0, math.min(1, alpha))
-        local aa = math.floor(0xFF * alpha)
-        if aa > 0 then
-          local ry = 25 * uy * sc
-          local rx = ry * asp
-          local ring = math.min(1, (age - t0) / 380)
-          if ring < 1 then
-            local rr = ry * (1.1 + 1.5 * ring)
-            vh.draw.gradient(cx - rr * asp, cyc - rr, 2 * rr * asp, 2 * rr, al(C.WHITE, math.floor(0xA8 * (1 - ring))), al(C.WHITE, 0x00), false, rr, 1.2 * uy)
-          end
-          -- 勾 = 两条圆头手臂（短臂 左下→拐点，长臂 拐点→右上）：先黑描边（加宽 ow）再白填充
-          local s_ = ry
-          local hw = 0.21 * s_
-          local ow = 0.15 * s_
-          local ax, ay = -0.80 * s_, 0.00 * s_
-          local ex, ey = -0.18 * s_, 0.60 * s_
-          local lx2, ly2 = 0.86 * s_, -0.66 * s_
-          local b1, b2, w1, w2 = {}, {}, {}, {}
-          HUD.capsule(b1, ax, ay, ex, ey, hw + ow, asp, cx, cyc)
-          HUD.capsule(b2, ex, ey, lx2, ly2, hw + ow, asp, cx, cyc)
-          HUD.capsule(w1, ax, ay, ex, ey, hw, asp, cx, cyc)
-          HUD.capsule(w2, ex, ey, lx2, ly2, hw, asp, cx, cyc)
-          vh.draw.poly(b1, al(0x000000, aa))
-          vh.draw.poly(b2, al(0x000000, aa))
-          vh.draw.poly(w1, al(C.WHITE, aa))
-          vh.draw.poly(w2, al(C.WHITE, aa))
+        -- 对勾全程只有一个：100~330ms 在条正中一笔画出；380~620ms 随收拢滑到「勾 + 已完成」这一组的勾位并缩到 16，不淡出不重生（避免双影）
+        local mv = eio((age - 380) / 240)
+        local gx = cx - group_w / 2
+        HUD.check_progress(lerp(cx, gx + (cw / 2) * ux, mv), cy, lerp(18, cw, mv) * uy, 2.6 * uy,
+          0xF8F8FB00 + math.floor(255 * alpha), (age - 100) / 230, asp)
+        -- 440~560ms：「已完成」在勾右侧快速淡入，之后一直全不透明到 1500ms 再整体淡出
+        local pa = c01((age - 440) / 120) * alpha
+        if pa > 0 then
+          vh.draw.text(T("已完成"), gx + (cw + 9) * ux, cy - 6.5 * uy - 1.2 * uy, 13 * uy, 0xF8F8FB00 + math.floor(255 * pa), 0, FT.bold)
         end
       end
     end
@@ -5282,35 +5748,45 @@ end
 local function draw_notice()
   if not ui.notice or ui.notice == "" then return end
   local now = (vh.ticks and vh.ticks()) or 0
-  if now > ui.notice_until then
+  local left_ms = ui.notice_until - now
+  if left_ms <= 0 then
     ui.notice = ""
     return
   end
-  local w = math.min(760, units(ui.notice) * 12 + 52)
-  local x = (DW - w) / 2
-  solid(x, 16, w, 34, 0x1A1030EE, 17)
-  outline(x, 16, w, 34, al(C.PINK, 0x99), 17, 1.4)
-  txt(ui.notice, DW / 2, 24, 12.5, C.CHAMP, 1, FT.bold)
+  -- 出现 120ms 淡入微降，消失前 250ms 淡出
+  local a = 1.0
+  if left_ms < 250 then a = math.max(0, left_ms / 250) end
+  local s = ui.notice
+  local max_u = math.floor((DW - 160) / 12.5)
+  if units(s) > max_u then s = truncate(s, max_u) end
+  local fs = 12.5
+  local w_text = units(s) * fs
+  if vh.text_width then
+    local okw, wv = pcall(vh.text_width, s, fs * V.k / V.sh)
+    if okw and type(wv) == "number" and wv > 0 then w_text = wv * (V.sw or 1920) / (V.k or 1) end
+  end
+  local w = math.min(DW - 160, math.ceil(w_text) + 34)
+  local x = math.floor((DW - w) / 2)
+  local y = 6
+  solid(x, y, w, 32, 0x16162000 + math.floor(240 * a), 4)
+  local bc = 0xFFFFFF00 + math.floor(42 * a)
+  outline(x + 0.5, y + 0.5, w - 1, 31, bc, 4, 1)
+  solid(x + 3, y + 7, 3, 18, 0xFD5C8800 + math.floor(255 * a), 1)
+  txt(s, x + w / 2 + 1, y + 8, fs, 0xF8F8FB00 + math.floor(255 * a), 1, FT.bold)
 end
 
 local function draw_confirm()
-  vh.draw.rect(0, 0, 1, 1, 0x06040CAA)
-  local x, y, w, h = 350, 252, 480, 232
-  grad(x, y, w, h, C.BG1, C.BG2, false, 20, 0)
-  outline(x, y, w, h, al(C.PINK, 0xCC), 20, 1.6)
-  txt(T("重置全部进度？"), x + 32, y + 30, 19, C.CHAMP, 0, FT.bold)
-  draw_para(T("会清空全部完成记录，并清除当前目的地。此操作不能撤销。"), x + 32, y + 72, w - 64, y + h - 80, 12.5, C.TEXT2, FT.reg, 19)
-  local by = y + h - 64
-  grad(x + 32, by, 196, 40, C.PINK, C.ORANGE, true, 12, 0)
-  txt(pl("a") .. " / " .. T("确认重置"), x + 32 + 98, by + 12, 13, C.WHITE, 1, FT.bold)
-  solid(x + 244, by, 204, 40, 0xFFFFFF20, 12)
-  txt(pl("b") .. " / Esc" .. T(" 取消"), x + 244 + 102, by + 12, 13, C.TEXT, 1, FT.reg)
-  if hot(x + 32, by, 196, 40, function() do_reset() end, true) then
-    outline(x + 32, by, 196, 40, 0xFFFFFFFF, 12, 2.0)
-  end
-  if hot(x + 244, by, 204, 40, function() ui.confirm = nil end, true) then
-    outline(x + 244, by, 204, 40, al(C.PINK, 0xFF), 12, 2.0)
-  end
+  vh.draw.rect(0, 0, 1, 1, 0x05050AA8)
+  local x, y, w, h = 390, 230, 400, 220
+  V.panel(x, y, w, h, 4)
+  solid(x, y, w, 2, C.PINK, 0)
+  txt(T("重置全部进度？"), x + 28, y + 26, 19, C.WHITE, 0, FT.bold)
+  draw_para(T("会清空全部完成记录，并清除当前目的地。此操作不能撤销。"), x + 28, y + 64, w - 56, y + h - 76, 12.5, C.TEXT2, FT.reg, 20)
+  local by = y + h - 58
+  local h1 = hot(x + 28, by, 156, 38, function() do_reset() end, true)
+  local h2 = hot(x + 200, by, 172, 38, function() ui.confirm = nil end, true)
+  V.btn_white(x + 28, by, 156, 38, pl("a") .. "  " .. T("确认重置"), 13, h1)
+  V.btn_outline(x + 200, by, 172, 38, pl("b") .. " / Esc  " .. T("取消"), 12.5, h2)
 end
 
 local function draw()
@@ -5335,7 +5811,6 @@ local function draw()
   elseif ui.view == "pick" then draw_pick()
   elseif ui.view == "settings" then draw_settings() end
   draw_footer()
-  draw_notice()
   if ui.confirm then draw_confirm() end
   MOUSE.hover = find_hit(MOUSE.px, MOUSE.py)
   draw_mouse_cursor()
@@ -5570,7 +6045,7 @@ local function handle_mouse()
     local dir = (w > 0) and "up" or "down"
     -- 滚轮停在右侧详情卡上且正文可滚：滚正文；其余情况滚列表
     local over_detail = DETAIL.scrollable()
-      and MOUSE.px >= 524 and MOUSE.px <= 524 + 628 and MOUSE.py >= 174 and MOUSE.py <= 174 + 500
+      and MOUSE.px >= V.DETAIL_X and MOUSE.px <= V.DETAIL_X + V.DETAIL_W and MOUSE.py >= V.DETAIL_Y and MOUSE.py <= V.DETAIL_Y + V.DETAIL_H
     if over_detail then
       DETAIL.scroll(steps * 48 * ((dir == "down") and 1 or -1))
     else
@@ -5592,7 +6067,7 @@ local function handle_mouse()
       end
     elseif c.btn == "l" then
       if ui.search_active then
-        local in_box = (cpx >= X0 and cpx <= X0 + 560 and cpy >= 110 and cpy <= 186)
+        local in_box = (cpx >= V.LEFT_BOX_X and cpx <= V.LEFT_BOX_X + V.LEFT_W and cpy >= V.LEFT_BOX_Y and cpy <= V.LEFT_BOX_Y + 110)
         local bx = KB.box
         local in_kb = ui.kb and cpx >= bx.x and cpx <= bx.x + bx.w and cpy >= bx.y and cpy <= bx.y + bx.h
         -- 点在搜索框、候选条或虚拟键盘上：照常响应；点到别处：结束输入
@@ -5799,6 +6274,18 @@ local SEARCH_DIGITS = {}
 for c in ("0123456789"):gmatch(".") do
   SEARCH_DIGITS[#SEARCH_DIGITS + 1] = c
 end
+RU_VK_MAP = {
+  { "0x51", "й", "Й" }, { "0x57", "ц", "Ц" }, { "0x45", "у", "У" }, { "0x52", "к", "К" },
+  { "0x54", "е", "Е" }, { "0x59", "н", "Н" }, { "0x55", "г", "Г" }, { "0x49", "ш", "Ш" },
+  { "0x4F", "щ", "Щ" }, { "0x50", "з", "З" }, { "0xDB", "х", "Х" }, { "0xDD", "ъ", "Ъ" },
+  { "0xC0", "ё", "Ё" },
+  { "0x41", "ф", "Ф" }, { "0x53", "ы", "Ы" }, { "0x44", "в", "В" }, { "0x46", "а", "А" },
+  { "0x47", "п", "П" }, { "0x48", "р", "Р" }, { "0x4A", "о", "О" }, { "0x4B", "л", "Л" },
+  { "0x4C", "д", "Д" }, { "0xBA", "ж", "Ж" }, { "0xDE", "э", "Э" },
+  { "0x5A", "я", "Я" }, { "0x58", "ч", "Ч" }, { "0x43", "с", "С" }, { "0x56", "м", "М" },
+  { "0x42", "и", "И" }, { "0x4E", "т", "Т" }, { "0x4D", "ь", "Ь" },
+  { "0xBC", "б", "Б" }, { "0xBE", "ю", "Ю" },
+}
 
 local function ctrl_down()
   local ok, r = pcall(vh.key_down, "0x11")
@@ -5831,13 +6318,28 @@ local function handle_search_keys()
     if kp("BACK") then
       if #sq > 0 then nq = utf8_drop_last(sq) end
     else
-      for _, k in ipairs(SEARCH_LETTERS) do if kp(k) then nq = nq .. string.lower(k) end end
-      if #nq < 80 then
-        if kp("SPACE") then nq = nq .. " " end
-        for _, k in ipairs(SEARCH_DIGITS) do if kp(k) then nq = nq .. k end end
+      if LOC.is_ru() then
+        -- Russian keyboard: VK codes map to ЙЦУКЕН layout positions (0x51 = Q position = й), plus Latin A-Z via Latin letters?
+        -- Physical key letters depend on layout: on RU layout VK 0x51 is key Q (labeled Й). Type ЙЦУКЕН mapping in RU mode.
+        for _, m in ipairs(RU_VK_MAP) do
+          if #nq < 80 and kp(m[1]) then nq = nq .. (kp("SHIFT") and m[3] or m[2]) end
+        end
+        for _, k in ipairs(SEARCH_DIGITS) do if #nq < 80 and kp(k) then nq = nq .. k end end
+        if #nq < 80 then
+          if kp("SPACE") then nq = nq .. " " end
+          if kp("0xBD") then nq = nq .. "-" end
+        end
+        while utf8.len(nq) == nil or #nq > 80 do nq = utf8_drop_last(nq) end
+      else
+        for _, k in ipairs(SEARCH_LETTERS) do if kp(k) then nq = nq .. string.lower(k) end end
+        if #nq < 80 then
+          if kp("SPACE") then nq = nq .. " " end
+          for _, k in ipairs(SEARCH_DIGITS) do if kp(k) then nq = nq .. k end end
+        end
       end
     end
     if #nq > 80 then nq = string.sub(nq, 1, 80) end
+    if utf8.len(nq) == nil then nq = sq end
     if nq ~= sq then ui.search_q = nq; run_search() end
     return
   end

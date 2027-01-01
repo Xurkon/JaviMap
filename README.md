@@ -8,22 +8,23 @@ An in-game interactive map & checklist overlay for **GTA6 PC Story Mode (offline
 
 ## Download / 下载
 
-- **GitHub Release (recommended)**: https://github.com/ctform/JaviMap/releases/latest (`javimap-v0.8.1.zip`, current: **v0.8.1**)
+- **GitHub Release (recommended)**: https://github.com/ctform/JaviMap/releases/latest (`javimap-v0.9.1.zip`, current: **v0.9.1**)
 - **Mod listing (gta6-mods.io)**: https://gta6-mods.io/mods/javimap-built-in-map-assistant-5-199-spots-gps-waypoints-en
 - **Official guide**: https://javimap.app.workbuddy.host/?sharecode=EHDGGNS66O
 
 ### AI one-click install / AI 一键安装
 
-> 请帮我安装 GTA6 内置地图（JaviMap v0.8.1）：下载并解压
-> https://github.com/ctform/JaviMap/releases/download/v0.8.1/javimap-v0.8.1.zip
+> 请帮我安装 GTA6 内置地图（JaviMap v0.9.1）：下载并解压
+> https://github.com/ctform/JaviMap/releases/download/v0.9.1/javimap-v0.9.1.zip
 > 然后读取包里的 `AI_INSTALL.md`，严格按它合并到我的 GTA 游戏 mods 目录，保留已有 `progress.json`。找不到目录或下载失败就先问我，不要猜。
 
 ## Highlights / 功能亮点
 
 - **5,246 spots / 69 categories**: 267 random events, 201 easter eggs, 3,675 collectibles (47 categories), 1,103 activities (20 categories).
 - **Nearby Radar**: 10 closest spots to where you stand, with distance, category filters and 1-tap GPS.
+- **Trilingual UI & data (中文 / English / Русский)**: v0.9.0 adds full Russian translation for UI and all 5,246 spots plus a Cyrillic controller keyboard, and a refreshed UI.
 - **Native GPS & checklist**: real game waypoints and progress checkmarks (`progress.json` — never touches game saves). Optional auto-complete on arrival.
-- **Search anywhere**: bilingual EN/CN (plus pinyin IME & paste), controller on-screen keyboard (pad `X`), `/` shortcut with recent queries.
+- **Search anywhere**: EN / 中文 / Русский (Russian names, descriptions & guides follow gta6map.io/ru; self-contained Cyrillic controller keyboard + Russian keyboard input; pinyin IME for Chinese), `/` shortcut with recent queries.
 - **Controller + mouse + photos**: full pad/mouse support, 5,190 entries with photos/map thumbnails cached inside the ASI (static-CRT Rust, no Python or VC++ runtime needed).
 
 ## Supported launchers / 支持的启动器
@@ -31,7 +32,7 @@ An in-game interactive map & checklist overlay for **GTA6 PC Story Mode (offline
 | Launcher family | Input backend | Notes |
 | --- | --- | --- |
 | **LMB / LarpMoreBetter** (ViceHook 0.31.0+) | `auto` → `relay` | External `javimap-raw-reader.exe` drives the panel cursor; v0.8.1 filters mouse packets in `GetRawInputData` so camera stays still and switch wheel works |
-| **VODKA / Vodka Continued / VODKA Legacy** | `auto` → `relay` | Mouse support based on Xurkon's work (PR #1); tested on Vodka Continued 1.1.2 |
+| **VODKA / Vodka Continued / VODKA Legacy** (incl. 1.1.5 Native mode) | `auto` → `relay` | Cross-module raw mouse filter + left-click passthrough block; tested on 1.1.2 and 1.1.5 Native |
 | Other ViceHook 0.31.0+ hosts | `auto` → `relay` | External reader process avoids raw-input registration inside the game |
 
 Keep `javimap-raw-reader.exe` **beside** `gta6-map-pad-hold.asi`. `input_mode.txt` (`auto` / `legacy` / `relay`) is re-read every 500 ms while running — default `auto` needs no setup.

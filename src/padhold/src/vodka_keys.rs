@@ -57,6 +57,15 @@ struct Message {
     private: u32,
 }
 
+// The window message path can carry clicks independently of raw input.
+fn mouse_message(msg: u32, wp: usize, active: bool) -> Option<usize> {
+    match msg {
+        0x201..=0x203 if active => None,
+        0x200..=0x20e if active => Some(wp & !1),
+        _ => Some(wp),
+    }
+}
+
 fn is_f6(message: u32, key: usize) -> bool {
     matches!(message, 0x100 | 0x101 | 0x104 | 0x105) && key == 0x75
 }
@@ -64,6 +73,16 @@ fn is_f6(message: u32, key: usize) -> bool {
 unsafe extern "system" fn get_message(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 && crate::OPEN.load(Ordering::Acquire) {
         let message = &mut *(lparam as *mut Message);
+        if message.hwnd as usize == WINDOW.load(Ordering::Acquire) {
+            match mouse_message(message.message, message.wparam, crate::raw_filter::blocking()) {
+                None => {
+                    message.message = 0;
+                    message.wparam = 0;
+                    message.lparam = 0;
+                }
+                Some(wp) => message.wparam = wp,
+            }
+        }
         if message.hwnd as usize == WINDOW.load(Ordering::Acquire)
             && is_f6(message.message, message.wparam)
         {
@@ -83,6 +102,9 @@ unsafe extern "system" fn get_message(code: i32, wparam: usize, lparam: isize) -
 unsafe extern "system" fn guarded_window_proc(window: H, msg: u32, wp: usize, lp: isize) -> isize {
     let previous = PREVIOUS_PROC.load(Ordering::Acquire) as isize;
     let mut forwarded = lp;
+    let Some(wp) = mouse_message(msg, wp, crate::raw_filter::blocking()) else {
+        return 0;
+    };
     if is_f6(msg, wp) {
         if lp & RELEASE_TAG != 0 {
             forwarded &= !RELEASE_TAG;
@@ -310,6 +332,16 @@ pub fn f6_down() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_mouse_messages_are_blocked_only_while_relay_blocks() {
+        for msg in [0x201, 0x202, 0x203] {
+            assert_eq!(mouse_message(msg, 1, true), None);
+            assert_eq!(mouse_message(msg, 1, false), Some(1));
+        }
+        assert_eq!(mouse_message(0x200, 5, true), Some(4));
+        assert_eq!(mouse_message(0x100, 1, true), Some(1));
+    }
     fn sample() -> [u8; 39] {
         let mut code = [0u8; 39];
         code[..9].copy_from_slice(&[0x48, 0x83, 0xff, 0x75, 0xb8, 0, 0, 0, 0]);

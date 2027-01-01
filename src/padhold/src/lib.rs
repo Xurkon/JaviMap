@@ -63,6 +63,7 @@ extern "system" {
     fn GetClipboardSequenceNumber() -> u32;
 }
 
+static OWNER_SKIP_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub(crate) static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static OPEN: AtomicBool = AtomicBool::new(false);
 static FAIL_LOGGED: AtomicBool = AtomicBool::new(false);
@@ -248,7 +249,10 @@ unsafe fn start_input_backend(
             };
             raw_relay::start(0, emit_ptr, log as usize);
             if host.is_vodka() {
-                log_line(Some(log), &format!("JaviMap raw filter: installed {} VODKA imports", filter_count));
+                log_line(Some(log), &format!(
+                    "JaviMap raw filter: active input hook slots={} across process modules",
+                    raw_filter::active_hook_count()
+                ));
             } else {
                 log_line(Some(log), "JaviMap input adapter: relay backend on a non-VODKA host (no import filter)");
             }
@@ -264,6 +268,7 @@ unsafe fn stop_input_backend(backend: input_policy::InputBackend, log: FnLogLine
             log_line(Some(log), "JaviMap input adapter: stopped legacy raw mouse");
         }
         input_policy::InputBackend::Relay => {
+            raw_filter::uninstall();
             raw_relay::stop();
             vodka_keys::stop_guard();
             truekeys_panel::set(false);
@@ -318,8 +323,11 @@ unsafe fn script_main_impl() {
     }
 
     let host = input_host::current();
+    // Do NOT use GET_MODULE_HANDLE_EX_FLAG_PIN here: pinning keeps old shadow copies
+    // (Temp/ViceHook/<pid>-N/...) mapped forever across hot reloads. ViceHook's script
+    // and unload-handler lifecycle manages our lifetime; we exit on GENERATION change.
     let mut pinned = null_mut();
-    if GetModuleHandleExW(5, script_main as *const () as *const u16, &mut pinned) == 0 {
+    if GetModuleHandleExW(6, script_main as *const () as *const u16, &mut pinned) == 0 {
         log_line(Some(log), "JaviMap: could not pin input module");
         return;
     }
@@ -344,7 +352,18 @@ unsafe fn script_main_impl() {
     let mut filter_log_at = std::time::Instant::now();
     let mut clip_synced = false;
     let mut clip_seq = 0u32;
+    let my_gen = GENERATION.load(Ordering::Acquire);
+    let mut health_at = std::time::Instant::now();
     loop {
+        if GENERATION.load(Ordering::Acquire) != my_gen {
+            log_line(Some(log), "JaviMap: stale script loop exiting after plugin unload");
+            return;
+        }
+        // Debug-only health snapshot (default OFF unless isolation_health_debug.flag exists in data_dir).
+        if health_at.elapsed() >= std::time::Duration::from_secs(2) {
+            health_at = std::time::Instant::now();
+            write_isolation_health(data_dir.as_deref(), host.is_vodka(), backend, OPEN.load(Ordering::Acquire));
+        }
         if mode_check_at.elapsed() >= std::time::Duration::from_millis(500) {
             mode_check_at = std::time::Instant::now();
             let new_mode = input_policy::read_mode(data_dir.as_deref());
@@ -442,7 +461,28 @@ unsafe fn script_main_impl() {
         if open != was {
             was = open;
             if open {
-                log_line(Some(log), "gta6-map-pad-hold: panel hold ON (pad except START + mouse isolated)");
+                if backend == input_policy::InputBackend::Relay {
+                    // Event-driven on-demand install (startup / panel open / backend switch): covers
+                    // modules loaded after plugin start without a constant background scan loop.
+                    if host.is_vodka() {
+                        unsafe { raw_filter::install(); }
+                    }
+                    let slots = raw_filter::active_hook_count();
+                    if slots == 0 {
+                        log_line(Some(log), &format!(
+                            "gta6-map-pad-hold: panel hold ON (pad except START; WARNING raw mouse filter 0 active slots, host={:?})",
+                            host
+                        ));
+                    } else {
+                        log_line(Some(log), &format!(
+                            "gta6-map-pad-hold: panel hold ON (pad except START + raw mouse filter slots={} ready={})",
+                            slots,
+                            raw_filter::READER_READY.load(Ordering::Acquire)
+                        ));
+                    }
+                } else {
+                    log_line(Some(log), "gta6-map-pad-hold: panel hold ON (pad except START; legacy raw mouse backend)");
+                }
             } else {
                 log_line(Some(log), "gta6-map-pad-hold: panel hold OFF");
             }
@@ -492,6 +532,47 @@ unsafe fn release_input_owner() {
 }
 
 #[cfg(test)]
+mod health_debug_tests {
+    #[test]
+    fn health_file_is_off_by_default_and_written_only_with_flag() {
+        let base = std::env::temp_dir().join(format!(
+            "javimap-health-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+
+        // Default (no flag file): nothing written at all.
+        super::write_isolation_health(Some(&base), true, super::input_policy::InputBackend::Relay, true);
+        assert!(!base.join("isolation_health.json").exists());
+        assert!(!base.join("isolation_health.tmp").exists());
+
+        // With debug flag file: health JSON written with expected fields.
+        std::fs::write(base.join("isolation_health_debug.flag"), b"").unwrap();
+        assert!(super::isolation_health_debug_enabled(&base));
+        super::write_isolation_health(Some(&base), true, super::input_policy::InputBackend::Relay, true);
+        let body = std::fs::read_to_string(base.join("isolation_health.json")).unwrap();
+        assert!(body.contains("\"host\":\"Vodka\""), "body: {}", body);
+        assert!(body.contains("\"backend\":\"Relay\""), "body: {}", body);
+        assert!(body.contains("\"open\":true"), "body: {}", body);
+        assert!(body.contains("\"hooks_active\":"), "body: {}", body);
+        assert!(body.contains("\"hooks_tracked\":"), "body: {}", body);
+        assert!(body.contains("\"pending_slots\":[]"), "body: {}", body);
+
+        // Removing the flag stops further writes.
+        std::fs::remove_file(base.join("isolation_health_debug.flag")).unwrap();
+        std::fs::remove_file(base.join("isolation_health.json")).unwrap();
+        super::write_isolation_health(Some(&base), true, super::input_policy::InputBackend::Relay, false);
+        assert!(!base.join("isolation_health.json").exists());
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+}
+
+#[cfg(test)]
 mod owner_tests {
     #[test]
     fn only_one_copy_can_claim_input() {
@@ -507,6 +588,7 @@ mod owner_tests {
 
 unsafe extern "C" fn on_unload() {
     release_input_owner();
+    raw_filter::uninstall();
     raw_relay::stop();
     raw_mouse::larp_unisolate_unload();
     raw_mouse::stop();
@@ -517,6 +599,45 @@ unsafe extern "C" fn on_unload() {
     IMG_WORKER_STARTED.store(false, Ordering::Release);
     REGISTERED.store(false, Ordering::Release);
     GENERATION.fetch_add(1, Ordering::AcqRel);
+}
+
+fn isolation_health_debug_enabled(dir: &std::path::Path) -> bool {
+    dir.join("isolation_health_debug.flag").is_file()
+}
+
+fn write_isolation_health(
+    data_dir: Option<&std::path::Path>,
+    is_vodka: bool,
+    backend: input_policy::InputBackend,
+    open: bool,
+) {
+    let Some(dir) = data_dir else { return };
+    if !isolation_health_debug_enabled(dir) {
+        return;
+    }
+    let (active, tracked, pending) = raw_filter::health_report();
+    let pending_json = pending
+        .iter()
+        .map(|p| format!("\"{}\"", p.replace('\\', "/").replace('"', "'")))
+        .collect::<Vec<_>>()
+        .join(",");
+    let body = format!(
+        "{{\"pid\":{},\"host\":\"{}\",\"backend\":\"{}\",\"open\":{},\"reader_ready\":{},\"input_owner\":{},\"hooks_active\":{},\"hooks_tracked\":{},\"pending_slots\":[{}]}}",
+        unsafe { GetCurrentProcessId() },
+        if is_vodka { "Vodka" } else { "ViceHook" },
+        match backend { input_policy::InputBackend::Relay => "Relay", input_policy::InputBackend::Legacy => "Legacy" },
+        open,
+        raw_filter::READER_READY.load(Ordering::Acquire),
+        !INPUT_OWNER.load(Ordering::Acquire).is_null(),
+        active,
+        tracked,
+        pending_json
+    );
+    let tmp = dir.join("isolation_health.tmp");
+    let out = dir.join("isolation_health.json");
+    if std::fs::write(&tmp, body.as_bytes()).is_ok() {
+        let _ = std::fs::rename(&tmp, &out);
+    }
 }
 
 unsafe extern "system" fn script_main() {
@@ -548,7 +669,9 @@ unsafe fn try_register(vh: Hmodule) -> bool {
     }
     let log_fn: FnLogLine = std::mem::transmute(log);
     if !claim_input_owner() {
-        log_line(Some(log_fn), "JaviMap: input owner already claimed or unavailable; skipping duplicate registration");
+        if !OWNER_SKIP_LOGGED.swap(true, Ordering::Relaxed) {
+            log_line(Some(log_fn), "JaviMap: input owner already claimed or unavailable; skipping duplicate registration");
+        }
         // Stop this copy's registration worker from retrying.
         return true;
     }
