@@ -105,7 +105,6 @@ def variant_keys(source):
 LAXA_TREASURES = {
     "mk_cp4dbw23": ("Ceremonial Spoon", "0xa539f30a"),
     "mk_eg18j6xq": ("Golden Pendant", "0xa2f04a0d"),
-    "mk_kn1xn1dx": ("Golden Chalice", "0xee45df9f"),
     "mk_yfqv8mpx": ("Ancient Snuff Box", "0x74265e93"),
     "mk_fejepmfh": ("Battered Doubloon", "0x52b83662"),
 }
@@ -144,7 +143,7 @@ def noche_treasures(groups):
 
 
 # Interaction coordinates matched by collectible key in local story metadata.
-LAXA_COORDINATES = {'mk_cp4dbw23': {'x': -3226.562, 'y': -7506.3145, 'z': -10.985514}, 'mk_eg18j6xq': {'x': -3246.2546, 'y': -7498.403, 'z': -11.041376}, 'mk_kn1xn1dx': {'x': -3250.493, 'y': -7490.6226, 'z': -10.993749}, 'mk_yfqv8mpx': {'x': -3251.5574, 'y': -7489.971, 'z': -10.930464}, 'mk_fejepmfh': {'x': -3243.1274, 'y': -7519.742, 'z': -9.853969}}
+LAXA_COORDINATES = {'mk_cp4dbw23': {'x': -3226.562, 'y': -7506.3145, 'z': -10.985514}, 'mk_eg18j6xq': {'x': -3246.2546, 'y': -7498.403, 'z': -11.041376}, 'mk_yfqv8mpx': {'x': -3251.5574, 'y': -7489.971, 'z': -10.930464}, 'mk_fejepmfh': {'x': -3243.1274, 'y': -7519.742, 'z': -9.853969}}
 
 
 def laxa_treasures(groups):

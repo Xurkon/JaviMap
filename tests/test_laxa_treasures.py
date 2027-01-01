@@ -12,12 +12,14 @@ class LaxaTests(unittest.TestCase):
         linked = catalog["collectibles"]["kenton-treasure"]
         for marker, (_, key) in LAXA_TREASURES.items():
             self.assertEqual(linked[marker], key)
-        self.assertEqual(len({linked[marker] for marker in LAXA_TREASURES}), 5)
+        self.assertEqual(len({linked[marker] for marker in LAXA_TREASURES}), 4)
+        self.assertNotIn("mk_kn1xn1dx", linked)
+        self.assertNotIn("mk_kn1xn1dx", catalog["coordinates"])
 
     def test_builder_rejects_changed_marker_names(self):
         rows = [[marker, 0, "", "", "", 0, 0, pair[0]]
                 for marker, pair in LAXA_TREASURES.items()]
-        self.assertEqual(len(laxa_treasures({"kenton-treasure": rows})), 5)
+        self.assertEqual(len(laxa_treasures({"kenton-treasure": rows})), 4)
         rows[0][7] = "Changed"
         with self.assertRaises(ValueError):
             laxa_treasures({"kenton-treasure": rows})
