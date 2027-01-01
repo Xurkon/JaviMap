@@ -319,6 +319,9 @@ def build(data, folder):
     collectibles["meteorite"]["mk_y2hrjjvm"] = "0x811b2cce"
     collectibles["meteorite"]["mk_tbe3stgp"] = "0x33e01129"
     collectibles["meteorite"]["mk_m2zhte1v"] = "0x5dc8e4fa"
+    card_coordinate_overrides = {
+        "mk_y65p383t": {"x": -40.271, "y": 3231.670, "z": 3.962},
+    }
     meteorite_coordinates = {
         "mk_jcxqvrzt": {"x": -801.1, "y": -6361.5, "z": -48.2},
         "mk_c9593a9x": {"x": -5865.4, "y": -3755.9, "z": -9.0},
@@ -338,7 +341,7 @@ def build(data, folder):
     collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups), **sierra_treasures(groups), **other_wreck_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
-                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, **meteorite_coordinates, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}, "mk_wzvetxjq": {"x": -5745.7, "y": -2983.0, "z": -2.3}, "mk_tvba5rx5": {"x": -600.2, "y": -5465.1, "z": -9.5}})
+                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, **card_coordinate_overrides, **meteorite_coordinates, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}, "mk_wzvetxjq": {"x": -5745.7, "y": -2983.0, "z": -2.3}, "mk_tvba5rx5": {"x": -600.2, "y": -5465.1, "z": -9.5}})
 
 
 def main():
