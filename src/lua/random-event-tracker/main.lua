@@ -995,6 +995,12 @@ function D.add_weapon_models(cfg, reader)
 end
 
 function D.row_state(t)
+  if t.id == "__belpoint_strait" then
+    for _, id in ipairs(D.belpoint_items) do
+      if not D.effective_done(id) then return false end
+    end
+    return true
+  end
   if t.category_row then return D.group_complete(D.gindex["kenton-treasure"]) end
   if t.model then return D.model_reader:done(t.id) end
   return D.effective_done(t.id)
@@ -1060,6 +1066,7 @@ local function compute_counts()
 end
 
 D.ocio_doubloons = {"mk_s04eapgp", "mk_ea5mdt0z", "mk_fyt398pa", "mk_w72fff80"}
+D.belpoint_items = {"mk_bavp1545", "mk_qyf8arfz", "mk_mvmwmx8f", "mk_fwgg89rn", "mk_vsfajy20"}
 
 function D.display_group_stats(gi)
   local total, done = D.gtotal[gi] or 0, D.gdone[gi] or 0
@@ -1702,13 +1709,10 @@ end
 
 -- Treasures remain their original tasks and retain their individual progress keys.
 -- Grouping follows the wreck names in the map descriptions.
-D.kenton_unassigned = {"mk_bavp1545", "mk_qyf8arfz", "mk_mvmwmx8f", "mk_fwgg89rn", "mk_vsfajy20"}
-D.kenton_unassigned_set = {}
-for _, id in ipairs(D.kenton_unassigned) do D.kenton_unassigned_set[id] = true end
 D.wreck_children = {
   -- Ocio's doubloons are existing Gold Doubloons tasks, displayed with the wreck.
   mk_qp0jwx62 = D.ocio_doubloons,
-  mk_qp0jwx62 = D.ocio_doubloons,
+  __belpoint_strait = D.belpoint_items,
   mk_f09fw2tr = {"mk_cp4dbw23", "mk_yfqv8mpx", "mk_fejepmfh", "mk_eg18j6xq", "mk_kn1xn1dx"},
   mk_tkfe6ya1 = {"mk_pak42f4r", "mk_yc44j55c", "mk_svzeqzz9", "mk_f0x9ngef", "mk_wf98sfm2", "mk_w6m71wzr", "mk_qyaf416f"},
   mk_sx6h5n0m = {"mk_fw7sx7m8", "mk_prh4gwtr", "mk_dgm0mpg1", "mk_by1zde2p", "mk_vje8e08b", "mk_n8cd4r40"},
@@ -1723,12 +1727,18 @@ end
 
 function D.wreck_list(site)
   local children = D.wreck_children[site]
-  if not children or not D.byid[site] then return nil end
-  local list = {D.byid[site]}
+  if not children or (site ~= "__belpoint_strait" and not D.byid[site]) then return nil end
+  local list = site == "__belpoint_strait" and {} or {D.byid[site]}
   for _, id in ipairs(children) do
     if D.byid[id] then list[#list + 1] = D.byid[id] end
   end
   return list
+end
+
+function D.belpoint_row()
+  return {id="__belpoint_strait", gi=D.gindex["underwater-discovery"],
+    name="Belpoint Strait", en="Belpoint Strait", area="", x=-7623.6, y=-867,
+    category_row=true, desc_en="Open the five Belpoint Strait treasures."}
 end
 
 -- The category is a navigation row only. All progress belongs to existing tasks.
@@ -1748,16 +1758,17 @@ local function current_list()
     arr = {}
     if ui.kenton_view then
       for site in pairs(D.wreck_children) do
-        if site ~= "mk_qp0jwx62" and D.byid[site] then arr[#arr + 1] = D.byid[site] end
-      end
-      for _, id in ipairs(D.kenton_unassigned) do
-        if D.byid[id] then arr[#arr + 1] = D.byid[id] end
+        if site == "__belpoint_strait" then
+          arr[#arr + 1] = D.belpoint_row()
+        elseif D.byid[site] then
+          arr[#arr + 1] = D.byid[site]
+        end
       end
       table.sort(arr, function(a,b) return (a.en or a.id) < (b.en or b.id) end)
     else
       arr[1] = D.kenton_row()
       for _, task in ipairs(D.bygroup[gi] or {}) do
-        if not D.wreck_children[task.id] or task.id == "mk_qp0jwx62" then arr[#arr + 1] = task end
+        if not D.wreck_children[task.id] then arr[#arr + 1] = task end
       end
     end
   end
@@ -1801,10 +1812,6 @@ function D.restore_destination_list(t)
   if site and underwater then
     g = D.groups[underwater]
     ui.wreck_site = site
-    ui.kenton_view = site ~= "mk_qp0jwx62" or nil
-  elseif D.kenton_unassigned_set[t.id] and underwater then
-    g = D.groups[underwater]
-    ui.wreck_site = nil
     ui.kenton_view = true
   else
     ui.wreck_site = nil
@@ -3194,6 +3201,12 @@ local function confirm_action()
       return
     end
     local task = focused_task()
+    if v == "list" and task and task.id == "__belpoint_strait" then
+      ui.wreck_site = task.id
+      ui.kenton_view = true
+      ui.list_filter, ui.list_sort, ui.list_focus, ui.list_scroll = 1, nil, 1, 1
+      return
+    end
     if v == "list" and task and task.category_row then
       ui.kenton_view = true
       ui.list_filter, ui.list_sort, ui.list_focus, ui.list_scroll = 1, nil, 1, 1
@@ -4368,6 +4381,7 @@ local function draw_list(is_search)
     local title = LOC.L_gname(g)
     if ui.kenton_view then title = is_en() and "Kenton's Treasure" or "肯顿宝藏" end
     if ui.wreck_site and D.byid[ui.wreck_site] then title = LOC.L_tname(D.byid[ui.wreck_site]) end
+    if ui.wreck_site == "__belpoint_strait" then title = "Belpoint Strait" end
     local b = D.buckets[D.bindex[g.bucket] or 0] or {}
     local total = D.display_group_stats(gi)
     local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(total))
@@ -4489,7 +4503,11 @@ local function draw_list(is_search)
     txt(t.category_row and "›" or done and "✓" or "○", x + 16, yy + 12, 14, done and C.GREEN or C.TEXT3, 0, FT.bold)
     txt(truncate(LOC.L_tname(t), 42), x + 40, yy + 5, 14, (focused and not chips_on) and C.CHAMP or C.TEXT, 0, FT.bold)
     local sub
-    if t.category_row then
+    if t.id == "__belpoint_strait" then
+      local found = 0
+      for _, id in ipairs(D.belpoint_items) do if D.effective_done(id) then found = found + 1 end end
+      sub = (is_en() and "Treasures · " or "宝藏 · ") .. found .. "/5"
+    elseif t.category_row then
       local ki = D.gindex["kenton-treasure"]
       sub = (is_en() and "Wrecks and treasures" or "沉船与宝藏") .. " · " ..
         tostring(D.gdone[ki] or 0) .. "/" .. tostring(D.gtotal[ki] or 0)

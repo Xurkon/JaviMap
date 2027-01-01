@@ -10,7 +10,7 @@ class WreckGroupingTests(unittest.TestCase):
         source = MAIN.read_text("utf8")
         block = source[source.index("-- Treasures remain their original tasks"):source.index("local function current_list()")]
         lua = LuaRuntime(unpack_returned_tuples=True)
-        lua.execute('D={byid={},ocio_doubloons={"mk_s04eapgp","mk_ea5mdt0z","mk_fyt398pa","mk_w72fff80"}}' + block)
+        lua.execute('D={byid={},ocio_doubloons={"mk_s04eapgp","mk_ea5mdt0z","mk_fyt398pa","mk_w72fff80"},belpoint_items={"mk_bavp1545","mk_qyf8arfz","mk_mvmwmx8f","mk_fwgg89rn","mk_vsfajy20"}}' + block)
         lua.execute("""
           local seen, sites, count = {}, 0, 0
           for site, children in pairs(D.wreck_children) do
@@ -22,10 +22,14 @@ class WreckGroupingTests(unittest.TestCase):
               assert(D.wreck_parent[id]==site)
             end
             local list=D.wreck_list(site)
-            assert(list[1].id==site and #list==#children+1)
+            if site=="__belpoint_strait" then
+              assert(#list==#children)
+            else
+              assert(list[1].id==site and #list==#children+1)
+            end
           end
-          assert(sites==7 and count==40 and #D.kenton_unassigned==5)
-          for _,id in ipairs(D.kenton_unassigned) do assert(not D.wreck_parent[id]) end
+          assert(sites==8 and count==45 and #D.wreck_list("__belpoint_strait")==5)
+          for _,id in ipairs(D.belpoint_items) do assert(D.wreck_parent[id]=="__belpoint_strait") end
           assert(#D.wreck_list("mk_qp0jwx62")==5)
           assert(D.wreck_list("unknown")==nil)
         """)
