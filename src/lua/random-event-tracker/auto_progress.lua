@@ -413,7 +413,7 @@ function M.bundled(data)
     if type(data.collectibles) ~= "table" then return nil end
     local allowed = {["ahol-street-art"]=true,["noflusher-tag"]=true,mural=true,
       ["underwater-discovery"]=true,["kenton-treasure"]=true,["waink-curiosity"]=true,["waink-landmark"]=true,
-      ["waink-sculpture"]=true,["gold-doubloon"]=true}
+      ["waink-sculpture"]=true,["gold-doubloon"]=true,meteorite=true}
     for slug, entries in pairs(data.collectibles) do
       if not allowed[slug] or type(entries) ~= "table" then return nil end
       groups[slug] = {provider="collectable_key", entries={}}

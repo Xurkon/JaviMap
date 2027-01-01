@@ -774,6 +774,9 @@
       "mk_zw7te55w": "0x52ca3266",
       "mk_zwy45d16": "0x28b6d5cb"
     },
+    "meteorite": {
+      "mk_zqvevgv2": "0x7f37a11f"
+    },
     "mural": {
       "mk_dxchb3y1": "0x8ac4522b",
       "mk_j1esckrh": "0x59818da8",
@@ -924,6 +927,11 @@
     }
   },
   "coordinates": {
+    "mk_zqvevgv2": {
+      "x": -7762.3,
+      "y": -511.0,
+      "z": -5.0
+    },
     "mk_acmp71bs": {
       "x": -6466.4,
       "y": -4654.5,
