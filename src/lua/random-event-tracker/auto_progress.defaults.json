@@ -775,6 +775,7 @@
       "mk_zwy45d16": "0x28b6d5cb"
     },
     "meteorite": {
+      "mk_jcxqvrzt": "0x5934dbd2",
       "mk_c9593a9x": "0x4fdd72cd",
       "mk_jt10h7gp": "0xf2fa0f5e",
       "mk_dkfycqf6": "0x042133bf",
@@ -942,6 +943,11 @@
     }
   },
   "coordinates": {
+    "mk_jcxqvrzt": {
+      "x": -801.1,
+      "y": -6361.5,
+      "z": -48.2
+    },
     "mk_c9593a9x": {
       "x": -5865.4,
       "y": -3755.9,
