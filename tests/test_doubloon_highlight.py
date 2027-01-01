@@ -32,7 +32,7 @@ class DoubloonHighlightTests(unittest.TestCase):
             self.assertEqual(set(c), {'x', 'y', 'z'})
         self.assertEqual(len(data['collectibles']['gold-doubloon']), 103)
         self.assertEqual(len(data['collectibles']['underwater-discovery']), 33)
-        self.assertEqual(len(coords), 205)
+        self.assertEqual(len(coords), 206)
         from tools.build_progress_defaults import LAXA_COORDINATES, LAXA_TREASURES
         for marker, (_, key) in LAXA_TREASURES.items():
             self.assertEqual(data['collectibles']['kenton-treasure'][marker], key)
