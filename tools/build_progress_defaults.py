@@ -305,6 +305,8 @@ def build(data, folder):
     collectibles = extra_markers(sources["completionist_extra.luau"], groups)
     # Unique nearby marker, corroborated by the recorded LC key and pickup.
     collectibles["meteorite"] = {"mk_zqvevgv2": "0x7f37a11f", "mk_wzvetxjq": "0x9285cc47", "mk_tvba5rx5": "0x4aef3f47"}
+    collectibles["meteorite"]["mk_hvhj7def"] = "0xa31e6f88"
+    SIERRA_COORDINATES["mk_hvhj7def"] = {"x": -1003.8, "y": -5749.7, "z": -37.5}
     collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups), **sierra_treasures(groups), **other_wreck_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
