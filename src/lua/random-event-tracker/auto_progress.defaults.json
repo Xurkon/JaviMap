@@ -736,6 +736,7 @@
       "mk_eg18j6xq": "0xa2f04a0d",
       "mk_f0x9ngef": "0xdf7ca845",
       "mk_fejepmfh": "0x52b83662",
+      "mk_kn1xn1dx": "0xee45df9f",
       "mk_pak42f4r": "0xd6057100",
       "mk_qyaf416f": "0xab4a4eeb",
       "mk_svzeqzz9": "0x2b67b3f1",
@@ -1233,6 +1234,11 @@
       "x": 182.8,
       "y": -2459.9,
       "z": -42.3
+    },
+    "mk_kn1xn1dx": {
+      "x": -3250.493,
+      "y": -7490.6226,
+      "z": -10.993749
     },
     "mk_kr1x5arn": {
       "x": -2779.0,
