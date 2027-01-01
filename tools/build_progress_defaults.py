@@ -321,6 +321,7 @@ def build(data, folder):
     collectibles["meteorite"]["mk_m2zhte1v"] = "0x5dc8e4fa"
     card_coordinate_overrides = {
         "mk_y65p383t": {"x": -40.271, "y": 3231.670, "z": 3.962},
+        "mk_sfrqhf50": {"x": 1545.236, "y": 1601.165, "z": 5.741},
     }
     meteorite_coordinates = {
         "mk_jcxqvrzt": {"x": -801.1, "y": -6361.5, "z": -48.2},
