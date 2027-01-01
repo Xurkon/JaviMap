@@ -327,6 +327,7 @@ def build(data, folder):
         "mk_htxdjzxw": {"x": 1186.421, "y": -1506.851, "z": 4.252},
         "mk_s8g7qb89": {"x": -194.599, "y": -38.944, "z": 3.295},
         "mk_azhcg2cm": {"x": 2158.712, "y": -703.028, "z": 5.381},
+        "mk_j9mjbcfh": {"x": -1164.751, "y": -202.527, "z": 6.019},
     }
     meteorite_coordinates = {
         "mk_jcxqvrzt": {"x": -801.1, "y": -6361.5, "z": -48.2},
