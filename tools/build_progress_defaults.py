@@ -306,11 +306,15 @@ def build(data, folder):
     # Unique nearby marker, corroborated by the recorded LC key and pickup.
     collectibles["meteorite"] = {"mk_zqvevgv2": "0x7f37a11f", "mk_wzvetxjq": "0x9285cc47", "mk_tvba5rx5": "0x4aef3f47"}
     collectibles["meteorite"]["mk_hvhj7def"] = "0xa31e6f88"
-    SIERRA_COORDINATES["mk_hvhj7def"] = {"x": -1003.8, "y": -5749.7, "z": -37.5}
+    collectibles["meteorite"]["mk_a7hq5gdm"] = "0x0243adf1"
+    meteorite_coordinates = {
+        "mk_hvhj7def": {"x": -1003.8, "y": -5749.7, "z": -37.5},
+        "mk_a7hq5gdm": {"x": -1526.2, "y": -7083.2, "z": -47.2},
+    }
     collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups), **sierra_treasures(groups), **other_wreck_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
-                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}, "mk_wzvetxjq": {"x": -5745.7, "y": -2983.0, "z": -2.3}, "mk_tvba5rx5": {"x": -600.2, "y": -5465.1, "z": -9.5}})
+                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES, **SIERRA_COORDINATES, **OTHER_WRECK_COORDINATES, **meteorite_coordinates, "mk_zqvevgv2": {"x": -7762.3, "y": -511.0, "z": -5.0}, "mk_wzvetxjq": {"x": -5745.7, "y": -2983.0, "z": -2.3}, "mk_tvba5rx5": {"x": -600.2, "y": -5465.1, "z": -9.5}})
 
 
 def main():
