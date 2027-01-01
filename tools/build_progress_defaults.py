@@ -100,6 +100,63 @@ def variant_keys(source):
     return keys
 
 
+# Laxa pickup order observed in a controlled session. LC groups these keys
+# under the wreck without assigning individual treasure names.
+LAXA_TREASURES = {
+    "mk_cp4dbw23": ("Ceremonial Spoon", "0xa539f30a"),
+    "mk_eg18j6xq": ("Golden Pendant", "0xa2f04a0d"),
+    "mk_kn1xn1dx": ("Golden Chalice", "0xee45df9f"),
+    "mk_yfqv8mpx": ("Ancient Snuff Box", "0x74265e93"),
+    "mk_fejepmfh": ("Battered Doubloon", "0x52b83662"),
+}
+
+# Noche pickup order observed in game. IDs and interaction coordinates were
+# cross-referenced with the named Kenton records in GTAVIMap / LootGoblin.
+NOCHE_TREASURES = {
+    "mk_wf98sfm2": ("Ivory Saint", "0xad2576d1"),
+    "mk_svzeqzz9": ("Purple Gemstone", "0x2b67b3f1"),
+    "mk_yc44j55c": ("Stained Doubloon", "0x5e98f6be"),
+    "mk_qyaf416f": ("Dragon Pipe", "0xab4a4eeb"),
+    "mk_pak42f4r": ("Antique Candlestick", "0xd6057100"),
+    "mk_f0x9ngef": ("Serpentine Statue", "0xdf7ca845"),
+    "mk_w6m71wzr": ("Pewter Gauntlet", "0x6582624d"),
+}
+
+NOCHE_COORDINATES = {
+    "mk_wf98sfm2": {"x": -2631.42, "y": -7153.31, "z": -47.8},
+    "mk_svzeqzz9": {"x": -2614.01, "y": -7159.39, "z": -53.31},
+    "mk_yc44j55c": {"x": -2596.62, "y": -7158.15, "z": -55.25},
+    "mk_qyaf416f": {"x": -2625.56, "y": -7166.15, "z": -51.69},
+    "mk_pak42f4r": {"x": -2642.56, "y": -7166.95, "z": -48.23},
+    "mk_f0x9ngef": {"x": -2650.88, "y": -7159.93, "z": -44.28},
+    "mk_w6m71wzr": {"x": -2641.51, "y": -7153.02, "z": -44.45},
+}
+
+
+def noche_treasures(groups):
+    rows = {row[0]: row for row in groups["kenton-treasure"]}
+    result = {}
+    for marker, (name, key) in NOCHE_TREASURES.items():
+        if marker not in rows or rows[marker][7] != name:
+            raise ValueError("Noche treasure marker changed: " + marker)
+        result[marker] = key
+    return result
+
+
+# Interaction coordinates matched by collectible key in local story metadata.
+LAXA_COORDINATES = {'mk_cp4dbw23': {'x': -3226.562, 'y': -7506.3145, 'z': -10.985514}, 'mk_eg18j6xq': {'x': -3246.2546, 'y': -7498.403, 'z': -11.041376}, 'mk_kn1xn1dx': {'x': -3250.493, 'y': -7490.6226, 'z': -10.993749}, 'mk_yfqv8mpx': {'x': -3251.5574, 'y': -7489.971, 'z': -10.930464}, 'mk_fejepmfh': {'x': -3243.1274, 'y': -7519.742, 'z': -9.853969}}
+
+
+def laxa_treasures(groups):
+    rows = {row[0]: row for row in groups["kenton-treasure"]}
+    result = {}
+    for marker, (name, key) in LAXA_TREASURES.items():
+        if marker not in rows or rows[marker][7] != name:
+            raise ValueError("Laxa treasure marker changed: " + marker)
+        result[marker] = key
+    return result
+
+
 def extra_markers(source, groups, review=None):
     # Restrict to categories with matching individual collectible semantics.
     mapping = {"art": ["ahol-street-art"], "tag": ["noflusher-tag"],
@@ -149,9 +206,11 @@ def build(data, folder):
     variants, links = variant_markers(groups["unique-weapon"], variant_keys(lists))
     if (len(cards), len(styles), len(variants), len(links)) != (18, 45, 123, 4):
         raise ValueError("JaviMap groups do not match expected release")
+    collectibles = extra_markers(sources["completionist_extra.luau"], groups)
+    collectibles["kenton-treasure"] = {**laxa_treasures(groups), **noche_treasures(groups)}
     return dict(build="1.0.2.1", cards=cards, styles=styles, variants=variants, links=links,
                 weapon_discovery=models, weapon_names=names,
-                collectibles=extra_markers(sources["completionist_extra.luau"], groups))
+                collectibles=collectibles, coordinates={**LAXA_COORDINATES, **NOCHE_COORDINATES})
 
 
 def main():

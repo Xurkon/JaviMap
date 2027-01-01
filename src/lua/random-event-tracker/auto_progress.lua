@@ -126,6 +126,7 @@ function M.new_batcher(readers, discovery, observer)
     clear(changed, {})
     return changed
   end
+  function batch:tracks(id) return ids[id] == true end
   function batch:done(id) return cache[id] end
   local function begin(ready, budget, save_token, changed, reported, ceiling)
     if ready ~= true then clear(changed, reported); return 0 end
@@ -265,11 +266,6 @@ function M.new_weapon_discovery(keys, api)
     return { found = found, known = known, total = #entries }
   end
   return batch
-end
-
--- Manual records stay in the caller's progress table.
-function M.effective(manual, derived)
-  return manual ~= nil and manual ~= false or derived == true
 end
 
 local stat_natives = { stat_bool = "STATS::STAT_ID_GET_BOOL", stat_int = "STATS::STAT_ID_GET_INT" }
@@ -416,7 +412,7 @@ function M.bundled(data)
   if data.collectibles ~= nil then
     if type(data.collectibles) ~= "table" then return nil end
     local allowed = {["ahol-street-art"]=true,["noflusher-tag"]=true,mural=true,
-      ["underwater-discovery"]=true,["waink-curiosity"]=true,["waink-landmark"]=true,
+      ["underwater-discovery"]=true,["kenton-treasure"]=true,["waink-curiosity"]=true,["waink-landmark"]=true,
       ["waink-sculpture"]=true,["gold-doubloon"]=true}
     for slug, entries in pairs(data.collectibles) do
       if not allowed[slug] or type(entries) ~= "table" then return nil end

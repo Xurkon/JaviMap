@@ -108,10 +108,10 @@ class BundledRuntimeTests(unittest.TestCase):
           assert(D.total_done==TARGET and D.weapon_summary.found==72 and now<22000)
           assert(table.concat(logs," "):find("entries=ENTRIES"))
           check_counts()
-          loading=true; frame(); assert(D.total_done==1)
+          loading=true; frame(); assert(D.total_done==0)
           loading=false; positive=false
           for i=1,120 do now=now+33; frame() end
-          assert(D.total_done==1 and D.weapon_summary.found==0)
+          assert(D.total_done==0 and D.weapon_summary.found==0)
           check_counts()
         """.replace("TARGET", str(target)).replace("ENTRIES", str(self.entries)))
 
