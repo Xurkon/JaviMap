@@ -20,9 +20,9 @@ class ProgressDefaultsTests(unittest.TestCase):
         folder = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker"
         data = json.loads((folder / "auto_progress.defaults.json").read_text(encoding="utf8"))
         rows = [[marker, 0, "", "", "", 0, 0, name] for marker, (name, _) in OTHER_WRECK_TREASURES.items()]
-        self.assertEqual(len(other_wreck_treasures({"kenton-treasure": rows})), 12)
+        self.assertEqual(len(other_wreck_treasures({"kenton-treasure": rows})), 23)
         self.assertEqual(set(OTHER_WRECK_TREASURES), set(OTHER_WRECK_COORDINATES))
-        self.assertEqual(len(set(key for _, key in OTHER_WRECK_TREASURES.values())), 12)
+        self.assertEqual(len(set(key for _, key in OTHER_WRECK_TREASURES.values())), 23)
         for marker, (_, key) in OTHER_WRECK_TREASURES.items():
             self.assertEqual(data["collectibles"]["kenton-treasure"][marker], key)
             self.assertEqual(data["coordinates"][marker], OTHER_WRECK_COORDINATES[marker])

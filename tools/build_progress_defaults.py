@@ -113,6 +113,17 @@ LAXA_TREASURES = {
 # Cinco Torres and Lujuriosa pickups in observed order. Positions are
 # player coordinates at the recorded transitions.
 OTHER_WRECK_TREASURES = {
+    "mk_sq6h06aw": ("Captain's Whistle", "0xea7cbef6"),
+    "mk_rykv8rxb": ("Pirate's Buckle", "0x23fa401d"),
+    "mk_s17364g2": ('Ivory Sundial', "0x4c26fa50"),
+    "mk_rww9qhfe": ('Astrolabe', "0xfbb85986"),
+    "mk_cam3t1zx": ('Ceramic Pirate', "0x742f68c2"),
+    "mk_kfhdjekv": ('Naval Hourglass', "0xa437d1c4"),
+    "mk_qyf8arfz": ('Ancient Ingot', "0xe2e7de31"),
+    "mk_vsfajy20": ('Avian Plate', "0x9d0dbea0"),
+    "mk_fwgg89rn": ('Golden Fish', "0xb2c303c7"),
+    "mk_mvmwmx8f": ("Lover's Grail", "0x3a2885ac"),
+    "mk_bavp1545": ('Ancient Bracelet', "0x7be487ae"),
     'mk_wnw18630': ('Ceremonial Plate', "0x6c8870a3"),
     'mk_g8br9g1k': ('Golden Glove', "0x4254a188"),
     'mk_t7vnte30': ('Ancient Ceremonial Mask', "0x82c98b2b"),
@@ -128,6 +139,17 @@ OTHER_WRECK_TREASURES = {
 }
 
 OTHER_WRECK_COORDINATES = {
+    "mk_sq6h06aw": {"x": -7047.8, "y": -2568.9, "z": -22.1},
+    "mk_rykv8rxb": {"x": -7056.5, "y": -2581.8, "z": -21.4},
+    "mk_s17364g2": {"x": -7076.8, "y": -2579.1, "z": -19.7},
+    "mk_rww9qhfe": {"x": -7064.1, "y": -2545.2, "z": -20.4},
+    "mk_cam3t1zx": {"x": -7090.8, "y": -2542.8, "z": -16.2},
+    "mk_kfhdjekv": {"x": -7101, "y": -2574.2, "z": -16.5},
+    "mk_qyf8arfz": {"x": -7623.558, "y": -867.647, "z": -31.007},
+    "mk_vsfajy20": {"x": -7603.536, "y": -865.834, "z": -29.617},
+    "mk_fwgg89rn": {"x": -7620.759, "y": -877.831, "z": -31.436},
+    "mk_mvmwmx8f": {"x": -7638.945, "y": -846.532, "z": -26.784},
+    "mk_bavp1545": {"x": -7658.853, "y": -855.027, "z": -24.558},
     'mk_wnw18630': {"x": -2575.534, "y": -6797.115, "z": -4.618},
     'mk_g8br9g1k': {"x": -2563.53, "y": -6805.219, "z": -5.527},
     'mk_t7vnte30': {"x": -2574.545, "y": -6820.788, "z": -7.06},

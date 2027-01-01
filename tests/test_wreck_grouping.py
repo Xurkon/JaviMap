@@ -22,7 +22,7 @@ class WreckGroupingTests(unittest.TestCase):
               assert(D.wreck_parent[id]==site)
             end
             local list=D.wreck_list(site)
-            if site=="__belpoint_strait" then
+            if D.virtual_wreck(site) then
               assert(#list==#children)
             else
               assert(list[1].id==site and #list==#children+1)
@@ -31,5 +31,7 @@ class WreckGroupingTests(unittest.TestCase):
           assert(sites==8 and count==45 and #D.wreck_list("__belpoint_strait")==5)
           for _,id in ipairs(D.belpoint_items) do assert(D.wreck_parent[id]=="__belpoint_strait") end
           assert(#D.wreck_list("mk_qp0jwx62")==5)
+          assert(#D.wreck_list("__bobcat_dive_site")==6)
+          assert(not D.wreck_children["mk_s8bgrpqq"] and not D.wreck_parent["mk_s8bgrpqq"])
           assert(D.wreck_list("unknown")==nil)
         """)

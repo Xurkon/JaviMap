@@ -995,8 +995,8 @@ function D.add_weapon_models(cfg, reader)
 end
 
 function D.row_state(t)
-  if t.id == "__belpoint_strait" then
-    for _, id in ipairs(D.belpoint_items) do
+  if t.id == "__belpoint_strait" or t.id == "__bobcat_dive_site" then
+    for _, id in ipairs(D.wreck_children[t.id]) do
       if not D.effective_done(id) then return false end
     end
     return true
@@ -1718,17 +1718,21 @@ D.wreck_children = {
   mk_sx6h5n0m = {"mk_fw7sx7m8", "mk_prh4gwtr", "mk_dgm0mpg1", "mk_by1zde2p", "mk_vje8e08b", "mk_n8cd4r40"},
   mk_y3nrdbyv = {"mk_wnw18630", "mk_t7vnte30", "mk_zwy45d16", "mk_f5csrhn3", "mk_zw7te55w", "mk_g8br9g1k"},
   mk_kr1x5arn = {"mk_qsfxffqc", "mk_z0ec2k87", "mk_k0y4e52p", "mk_xzcxctx9", "mk_k04d7hgy", "mk_cz9ak3yf"},
-  mk_s8bgrpqq = {"mk_rww9qhfe", "mk_kfhdjekv", "mk_rykv8rxb", "mk_sq6h06aw", "mk_s17364g2", "mk_cam3t1zx"},
+  __bobcat_dive_site = {"mk_rww9qhfe", "mk_kfhdjekv", "mk_rykv8rxb", "mk_sq6h06aw", "mk_s17364g2", "mk_cam3t1zx"},
 }
 D.wreck_parent = {}
 for site, children in pairs(D.wreck_children) do
   for _, child in ipairs(children) do D.wreck_parent[child] = site end
 end
 
+function D.virtual_wreck(site)
+  return site == "__belpoint_strait" or site == "__bobcat_dive_site"
+end
+
 function D.wreck_list(site)
   local children = D.wreck_children[site]
-  if not children or (site ~= "__belpoint_strait" and not D.byid[site]) then return nil end
-  local list = site == "__belpoint_strait" and {} or {D.byid[site]}
+  if not children or (not D.virtual_wreck(site) and not D.byid[site]) then return nil end
+  local list = D.virtual_wreck(site) and {} or {D.byid[site]}
   for _, id in ipairs(children) do
     if D.byid[id] then list[#list + 1] = D.byid[id] end
   end
@@ -1739,6 +1743,12 @@ function D.belpoint_row()
   return {id="__belpoint_strait", gi=D.gindex["underwater-discovery"],
     name="Belpoint Strait", en="Belpoint Strait", area="", x=-7623.6, y=-867,
     category_row=true, desc_en="Open the five Belpoint Strait treasures."}
+end
+
+function D.bobcat_row()
+  return {id="__bobcat_dive_site", gi=D.gindex["kenton-treasure"],
+    name="Bobcat Dive Site", en="Bobcat Dive Site", area="", x=-7076.4, y=-2579.2,
+    category_row=true, desc_en="Open the six Bobcat dive site treasures."}
 end
 
 -- The category is a navigation row only. All progress belongs to existing tasks.
@@ -1760,6 +1770,8 @@ local function current_list()
       for site in pairs(D.wreck_children) do
         if site == "__belpoint_strait" then
           arr[#arr + 1] = D.belpoint_row()
+        elseif site == "__bobcat_dive_site" then
+          arr[#arr + 1] = D.bobcat_row()
         elseif D.byid[site] then
           arr[#arr + 1] = D.byid[site]
         end
@@ -3201,7 +3213,7 @@ local function confirm_action()
       return
     end
     local task = focused_task()
-    if v == "list" and task and task.id == "__belpoint_strait" then
+    if v == "list" and task and D.virtual_wreck(task.id) then
       ui.wreck_site = task.id
       ui.kenton_view = true
       ui.list_filter, ui.list_sort, ui.list_focus, ui.list_scroll = 1, nil, 1, 1
@@ -4382,6 +4394,7 @@ local function draw_list(is_search)
     if ui.kenton_view then title = is_en() and "Kenton's Treasure" or "肯顿宝藏" end
     if ui.wreck_site and D.byid[ui.wreck_site] then title = LOC.L_tname(D.byid[ui.wreck_site]) end
     if ui.wreck_site == "__belpoint_strait" then title = "Belpoint Strait" end
+    if ui.wreck_site == "__bobcat_dive_site" then title = "Bobcat Dive Site" end
     local b = D.buckets[D.bindex[g.bucket] or 0] or {}
     local total = D.display_group_stats(gi)
     local subtitle = LOC.L_bname(b) .. " · " .. TF("共 %s 个点位", fmtnum(total))
@@ -4503,10 +4516,10 @@ local function draw_list(is_search)
     txt(t.category_row and "›" or done and "✓" or "○", x + 16, yy + 12, 14, done and C.GREEN or C.TEXT3, 0, FT.bold)
     txt(truncate(LOC.L_tname(t), 42), x + 40, yy + 5, 14, (focused and not chips_on) and C.CHAMP or C.TEXT, 0, FT.bold)
     local sub
-    if t.id == "__belpoint_strait" then
+    if D.virtual_wreck(t.id) then
       local found = 0
-      for _, id in ipairs(D.belpoint_items) do if D.effective_done(id) then found = found + 1 end end
-      sub = (is_en() and "Treasures · " or "宝藏 · ") .. found .. "/5"
+      for _, id in ipairs(D.wreck_children[t.id]) do if D.effective_done(id) then found = found + 1 end end
+      sub = (is_en() and "Treasures · " or "宝藏 · ") .. found .. "/" .. tostring(#D.wreck_children[t.id])
     elseif t.category_row then
       local ki = D.gindex["kenton-treasure"]
       sub = (is_en() and "Wrecks and treasures" or "沉船与宝藏") .. " · " ..
