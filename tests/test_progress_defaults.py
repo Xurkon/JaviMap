@@ -16,13 +16,6 @@ def pin(marker, title, x=0, y=0, image="one"):
 
 
 class ProgressDefaultsTests(unittest.TestCase):
-    def test_bryson_uses_confirmed_frogswater_marker(self):
-        path = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker/auto_progress.defaults.json"
-        cards = json.loads(path.read_text(encoding="utf8"))["cards"]["card-vice-city-narcos"]
-        self.assertEqual(cards.get("mk_m9rzczdb"), "0x7020e158")
-        self.assertNotIn("mk_r7hseq72", cards)
-        self.assertEqual(list(cards.values()).count("0x7020e158"), 1)
-
     def test_other_wreck_mappings(self):
         folder = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker"
         data = json.loads((folder / "auto_progress.defaults.json").read_text(encoding="utf8"))

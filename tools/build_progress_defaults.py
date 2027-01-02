@@ -26,16 +26,6 @@ CARD = re.compile(
     r'(?:key = 0x([a-fA-F0-9]{1,8}), )?note = "Set: ([^."]+)', re.MULTILINE
 )
 DELIGHTS = {"Cleo": "0x800d7c8a", "Lucky": "0x3ff90023"}
-
-
-def apply_confirmed_card_location(matches):
-    # Bryson's key also appears at an alternate location. Use the confirmed
-    # Frogswater marker and leave the Oldby Island alternative manual.
-    old, confirmed, key = "mk_r7hseq72", "mk_m9rzczdb", "0x7020e158"
-    if matches.get(old) != key or confirmed in matches:
-        raise ValueError("Bryson Powers location crosswalk changed")
-    return {**{marker: value for marker, value in matches.items() if marker != old},
-            confirmed: key}
 OUTPUT = Path(__file__).resolve().parents[1] / "src/lua/random-event-tracker/auto_progress.defaults.json"
 
 
@@ -301,8 +291,7 @@ def build(data, folder):
         groups.setdefault(data["g"][row[1]][0], []).append(row)
     card_groups = {slug: rows for slug, rows in groups.items() if slug.startswith("card-")}
     records = card_records(sources["completionist_data.luau"], sources["collectibles.tsv"])
-    matched = apply_confirmed_card_location(
-        card_markers([row for rows in card_groups.values() for row in rows], records))
+    matched = card_markers([row for rows in card_groups.values() for row in rows], records)
     cards = {slug: {row[0]: matched[row[0]] for row in rows if row[0] in matched}
              for slug, rows in card_groups.items()}
     spots = parse_style_spots(sources["completionist_extra.luau"])
